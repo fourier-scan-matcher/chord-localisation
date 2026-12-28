@@ -20,11 +20,25 @@ In both modes, each ray of a scan is laid out over a whole turn by its own angle
 
 ## `size_scan`
 
-`size_scan` is the setting to lower when a match takes too long. Any value but 0 lays every scan out at that many rays. Each ray of the scan goes to the nearest ray of the layout, and when several rays go to one, the nearest one counts. A ray of the layout to which none goes is missing, so a value above the scan's own number of rays leaves rays missing. The least value is twice the highest harmonic of `schedule` plus two, which is 130 with the default schedule, and the greatest value is 300000. The node refuses to start on a value outside of that. The same two numbers bound the rays to a whole turn that the scan itself has, whatever `size_scan` is, and a scan outside of them is refused. With 0, the first keyframe settles the number in odometry mode, and later scans are laid out at it. In amelioration mode every correction settles its own number. When a match takes longer than the time between its inputs, the node says so, at most every ten seconds, and names this setting.
+`size_scan` is the number of rays that the matcher works with, counted around a full circle. It is the setting to lower when a match takes too long.
+
+The matcher does not use a scan as the sensor sends it. It first copies the scan onto a full circle of evenly spaced directions, and `size_scan` is the number of those directions. The part of the circle that the sensor does not see stays empty.
+
+With 0 the node keeps the sensor's own spacing. For example, a sensor that sends a ray every 0.25 degrees is matched at 1440 rays, because 360 / 0.25 = 1440 (derived). In odometry mode the first keyframe settles the number, and later scans are laid out at it. In amelioration mode every correction settles its own number.
+
+Any other value lays every scan out at that many rays. A lower value makes a match faster and coarser. With 720 in the example, two rays of the sensor fall on each direction, and only the ray that points closest to that direction is kept. A value above the one that 0 gives gains nothing, because some directions then get no ray and stay empty.
+
+The least value is twice the highest harmonic of `schedule` plus two, which is 130 with the default schedule, and the greatest value is 300000. The node refuses to start on a value outside of that. The same two numbers bound the rays to a whole turn that the scan itself has, whatever `size_scan` is, and a scan outside of them is refused.
+
+When a match takes longer than the time between its inputs, the node says so, at most every ten seconds, and names this setting.
 
 ## `range_noise`
 
-`range_noise` is not needed. Without it the node takes the result of every match as it is, and a match draws nothing at random. With it, the node tests how well each result fits the scan. A result that fails the test makes the match start again from a random pose within the bounds, at most `max_recoveries` times. When every start fails, the result that fits best is published all the same, and the node warns that it fails the test. When a restart passes the test, the node warns with the number of restarts.
+`range_noise` is the noise of one range of the sensor, in metres, as a standard deviation. The node does not need it. Without it the node takes the result of every match as it is, and a match draws nothing at random.
+
+With it, the node checks whether each result explains the scan as well as that noise allows. This check is the acceptance test. In odometry mode, a `range_noise` of 0.03 lets a result pass when the scan and the keyframe differ by 0.171 m or less on the median ray. In amelioration mode, a `range_noise` of 0.03 and a `map_noise` of 0.05 let a result pass when the scan and the map differ by 0.234 m or less on the mean over the rays (both derived). [The acceptance test](chord.md#the-acceptance-test) gives the formula.
+
+A result that fails the test makes the match start again from a random pose within the bounds, at most `max_recoveries` times. When every start fails, the result that fits best is published all the same, and the node warns that it fails the test. When a restart passes the test, the node warns with the number of restarts.
 
 ## The start of a match and the keyframes
 

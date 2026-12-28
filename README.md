@@ -218,12 +218,12 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `pose_estimate_topic` | Where the answer of the node is published. The message type differs by mode. | `<node name>/pose_estimate` |
 | `global_frame_id` | The frame of the published poses. In amelioration mode it is also the frame of the map. | `map` |
 | `base_frame_id` | The child of the transform that odometry mode publishes in `lo_frame_id`, see [The transform of odometry mode](doc/input-and-output.md#the-transform-of-odometry-mode). It names nothing else. By default it is a frame of the node's own and not that of the sensor. Both modes read the frame of the sensor from the scan. Amelioration mode does not use this setting. | `<node name>/sensor` |
-| `size_scan` | The number of rays that a scan is matched at. With 0 it is the number that a whole turn has at the scan's own angle between two rays. | 0 |
-| `xy_bound` | The bound of the estimate around its start, along x and along y, in metres. | 0.2 |
-| `t_bound` | The bound of the estimate around its start in heading, in radians. | 0.786 |
-| `range_noise` | The standard deviation of the noise of a range, in metres. It is optional, and 0 means that it is not given. A value above 0 switches on the acceptance test, see [`range_noise`](doc/parameters.md#range_noise). | 0.0 |
+| `size_scan` | The number of rays that the matcher works with, counted around a full circle. With 0 the node keeps the sensor's own spacing, so a sensor with a ray every 0.25 degrees is matched at 1440 rays. A lower number makes a match faster and coarser. | 0 |
+| `xy_bound` | How far a match may move the pose away from the pose that it starts at, along x and along y, in metres. With 0.2, a match that starts at x = 1.0 m ends at an x from 0.8 to 1.2 m. | 0.2 |
+| `t_bound` | How far a match may turn the pose away from the heading that it starts at, in radians. 0.786 is about 45 degrees. | 0.786 |
+| `range_noise` | The noise of one range of the sensor, in metres, as a standard deviation. It is optional, and 0 means that it is not given. A value above 0 switches on a check of every result, the acceptance test, see [`range_noise`](doc/parameters.md#range_noise). | 0.0 |
 | `max_recoveries` | The most times that a match starts again after a failed acceptance test. Without `range_noise` it has no effect. | 10 |
-| `rng_seed` | The seed of the poses from which a match starts again. 0 draws the seed from hardware entropy. | 0 |
+| `rng_seed` | The seed of the random poses from which a match starts again. 0 draws the seed from hardware entropy. Without `range_noise` it has no effect. | 0 |
 | `scan_qos_reliability` | `reliable` or `best_effort`. Any other value is refused at start. Sensor drivers commonly publish `best_effort`, and a `reliable` subscription receives nothing from them. | `reliable` |
 | `scan_qos_depth` | The depth of the queue of the subscription to the scans. A negative value is refused at start. | 1 |
 | `tf_lookup_timeout` | The longest wait for a transform, in seconds. In amelioration mode it is the wait for the place of the sensor on the robot. In odometry mode it is read only with `start_from_wheel_odometry`. | 0.1 |
@@ -239,8 +239,7 @@ Write frame ids without a leading slash, because tf2 rejects one.
 | `initial_pose_topic` | Where an initial pose may be given, for the service `set_initial_pose`. | `<node name>/initial_pose` |
 | `path_estimate_topic` | Where the whole trajectory is published. | `<node name>/path_estimate` |
 | `lo_topic` | Where the displacement since the last scan that got a pose is published. | `<node name>/lo` |
-| `lo_frame_id` | The odometry frame. | `lo` |
-| `jump_edges` | `unseen` or `walls`. What a match makes of the edges at which the keyframe jumps from a near wall to a far one. `unseen` takes them for places that the keyframe did not see, and `walls` takes them for walls. | `unseen` |
+| `lo_frame_id` | The parent frame of the motion between the last two scans, in the messages on `lo_topic` and in the transform that the node publishes. | `lo` |
 | `keyframe_distance` | How far from the keyframe a match has to lie, in metres, for its scan to become the new keyframe. With 0 every scan becomes the keyframe, whatever `keyframe_angle` is. | 0.0 |
 | `keyframe_angle` | How far a match has to be turned from the keyframe, in radians, for its scan to become the new keyframe. With 0 every scan becomes the keyframe, whatever `keyframe_distance` is. | 0.0 |
 | `start_from_previous_motion` | Starts each match where the sensor would be if it had kept its last speed and turning rate since the last scan that got a pose. While no previous motion is known, a match starts at the last pose. When it is off, each match starts at the pose of the keyframe, unless `start_from_wheel_odometry` is on. | `false` |
@@ -248,6 +247,7 @@ Write frame ids without a leading slash, because tf2 rejects one.
 | `odom_frame_id` | The frame of the wheel odometry. It is read only with `start_from_wheel_odometry`. | `odom` |
 | `max_speed` | The fastest that the sensor can move, in metres per second. A match that moves it faster since the last scan that got a pose is refused. A scan whose stamp is not later than that of the last one is not checked. 0 sets no limit. | 0.0 |
 | `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0 sets no limit. | 0.0 |
+| `jump_edges` | `unseen` or `walls`. What the matcher does where a near wall ends and a far wall shows behind it, such as at the corner of a pillar. The outline of the keyframe has a line through open air there, from the near wall to the far one. `unseen` takes that line for a place that the keyframe did not see, and `walls` takes it for a wall. Leave it at `unseen`, which gave the lower error, see [An earlier scan](doc/chord.md#an-earlier-scan). | `unseen` |
 
 The shipped file needs a start from the previous motion or from the wheel odometry, because its keyframe can lie further away than `xy_bound`. If you switch both off, set `keyframe_distance` to half of `xy_bound` at most. [The start of a match and the keyframes](doc/parameters.md#the-start-of-a-match-and-the-keyframes) gives the reason.
 
@@ -257,9 +257,9 @@ The shipped file needs a start from the previous motion or from the wheel odomet
 | --- | --- | --- |
 | `map_topic` | The map to match against. | `/map` |
 | `pose_estimate_input_topic` | The estimates to correct. | `/amcl_pose` |
-| `map_scan_topic` | Where the scan cast from the map is published. An empty name publishes nothing. | `<node name>/map_scan` |
-| `occupancy_threshold` | A cell at or above this value is blocked, on the scale of 0 to 100 of an occupancy grid. | 65 |
-| `map_noise` | The standard deviation of the error of the map, in metres. Only the acceptance test that `range_noise` switches on uses it. | 0.0 |
+| `map_scan_topic` | Where the node publishes the scan that the sensor would take at the corrected pose if the map were the world. Shown together with the real scan, it lets you see how well the corrected pose fits. An empty name publishes nothing. | `<node name>/map_scan` |
+| `occupancy_threshold` | From which value a cell of the map counts as a wall, on the scale of 0 to 100 of an occupancy grid. With 65, a cell of 70 is a wall and a cell of 50 is free. | 65 |
+| `map_noise` | How far the walls of the map are off, in metres, as a standard deviation. Only the acceptance test that `range_noise` switches on uses it. | 0.0 |
 | `covariance_source` | `estimate` copies the covariance of the incoming estimate. `match` publishes the covariance of the match. | `estimate` |
 | `robot_frame_id` | The frame of the robot, which is what an incoming estimate places. | `base_footprint` |
 | `estimate_frame_id` | The frame that receives the estimate as it arrived. | `<node name>/estimate` |
@@ -269,28 +269,28 @@ With `covariance_source: match`, the covariance takes the map as right, so it do
 
 ### Settings of the CHORD estimate
 
-These settings belong to the matching method, and both modes read them. The defaults are those of the library, and both shipped files hold the same values. The node works without a change to any of them. [The settings](doc/chord_maintenance.md#the-settings) gives the reason for each default.
+These settings belong to the matching method, and both modes read them. You should not need to change them, which is why they stand last here and in both shipped files. The defaults are those of the library, both shipped files hold the same values, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. [The settings](doc/chord_maintenance.md#the-settings) gives the trial and the reason for each default.
 
 | Parameter | Description | Default |
 | --- | --- | --- |
-| `schedule` | The highest harmonic that each stage of a match compares, in order. The highest one of all sets the least number of rays. | [8, 12, 16, 24, 32, 48, 64] |
+| `schedule` | A match works in stages, from the coarse shape of the surroundings to the detail. Each number is one stage, and it is the highest harmonic that the stage uses. The highest one of all sets the least number of rays. | [8, 12, 16, 24, 32, 48, 64] |
 | `steps_per_stage` | The most steps that one stage takes. | 6 |
-| `damping_start` | The damping of the steps at the start of a stage. | 0.001 |
-| `damping_up` | The factor on the damping after a rejected step. | 100.0 |
-| `damping_down` | The divisor of the damping after a kept step. | 5.0 |
+| `damping_start` | The damping at the start of a stage. The damping is a number that shortens a step, and a higher damping gives a shorter step. | 0.001 |
+| `damping_up` | The damping is multiplied by this number after a step that made the fit worse. That step is thrown away and solved again. | 100.0 |
+| `damping_down` | The damping is divided by this number after a step that made the fit better. | 5.0 |
 | `damping_tries` | How often one step is solved before the stage ends. | 2 |
-| `ridge` | What is added to the diagonal of the linear system of a step. | 1e-12 |
+| `ridge` | A very small number that is added to the diagonal of the linear equations of a step. It keeps the equations solvable when the rays do not fix the pose. | 1e-12 |
 | `step_epsilon_xy` | A stage ends at a step that is shorter than this, in metres, and also turns by less than `step_epsilon_heading`. | 0.001 |
 | `step_epsilon_heading` | The turn of such a step, in radians. | 0.0001 |
-| `limit_deviations` | The limit on the difference between a measured range and the range cast from the reference, in robust deviations of these differences. A larger difference is cut to the limit. | 4.0 |
-| `far_rays_below_harmonic` | A ray beyond the limit still steers the steps in the stages whose highest harmonic is below this one. | 16 |
-| `widest_bridge` | The widest angle between two measured rays, in radians, across which the missing rays count as rays to a straight wall. | 0.09 |
-| `bridges_below_harmonic` | The bridges hold in the stages whose highest harmonic is below this one. | 32 |
-| `last_stage_steps` | The most steps of the last stage, which compares the ranges themselves. | 10 |
+| `limit_deviations` | What a match does with a ray that disagrees far more than the others. The difference between a measured range and the expected one is cut down to this many times the typical size of these differences. When the typical difference is 0.03 m, a ray that is 5 m off counts as 0.12 m off. The same number says when two headings fit equally well, and when an edge of the keyframe is a jump from a near wall to a far one. | 4.0 |
+| `far_rays_below_harmonic` | A ray beyond that limit still helps to choose the direction of a step in the stages whose highest harmonic is below this one. With 16 those are the stages 8 and 12. | 16 |
+| `widest_bridge` | A short run of rays without a range is filled with a straight wall between the two measured rays beside it. This is the widest angle between those two rays, in radians. 0.09 is about 5 degrees. | 0.09 |
+| `bridges_below_harmonic` | The filled runs hold in the stages whose highest harmonic is below this one. With 32 those are the stages 8 to 24. | 32 |
+| `last_stage_steps` | The most steps of the last stage, which comes after the schedule and compares the ranges themselves. | 10 |
 | `last_stage_tries` | How often one step of the last stage is solved before that stage ends. | 4 |
-| `last_stage_tolerance` | The last stage ends at a step shorter than this share of one deviation of the estimate. | 0.1 |
-| `acceptance_deviations` | The limit of the acceptance test, in deviations of the noise. | 4.0 |
-| `acceptance_offset` | What is added to the limit of the acceptance test, in metres. | 0.001 |
+| `last_stage_tolerance` | The last stage ends at a step shorter than this share of the standard deviation of the result. With 0.1 and a result that is certain to 2 mm, that is a step of less than 0.2 mm. | 0.1 |
+| `acceptance_deviations` | The pass mark of the acceptance test is this number times the noise of a range difference, plus `acceptance_offset`. | 4.0 |
+| `acceptance_offset` | What is added to the pass mark of the acceptance test, in metres. | 0.001 |
 
 ## Troubleshooting
 
