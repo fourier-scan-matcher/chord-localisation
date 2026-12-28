@@ -41,7 +41,8 @@ namespace
 /**
  * @brief The share of the cases in which the poses have to agree.
  *
- * The library agrees in 240 of 240 cases, and in none without its last stage.
+ * The library agrees in 240 of 240 cases, and in 61 of 240 without its last
+ * stage.
  * The share allows for a case in which rounding sends the two down different
  * paths. A fault that changes few matches can pass: a heading search that
  * took its limit from the turns on one side only agreed in all 240.

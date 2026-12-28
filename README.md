@@ -18,6 +18,8 @@ The matcher is also a C++ library that you can use without the node. It takes on
 
 CHORD does not pair points of the scan with points of the reference. It casts a virtual scan, which is the scan that the lidar would have taken in the reference from the pose estimate, and casts it again whenever the estimate moves. It compares the harmonics of the two scans. A harmonic is the part of a scan that repeats a given number of times over a whole turn, so the low harmonics hold the coarse shape of the surroundings and the high ones hold the detail. CHORD matches harmonics 0 to K together and solves for x, y and heading at the same time. K grows in stages, so the coarse shape is matched before the detail. A last stage then matches the ranges themselves. No stage needs a figure for the noise of the lidar.
 
+The page [How CHORD works](chord_localisation/doc/chord.md) explains the method with one example. The page [Maintaining CHORD](chord_localisation/doc/chord_maintenance.md) gives the reasons and the numbers behind the code, for people who change it.
+
 The topics, the services, the frames and most of the settings have the names that they have in [`fsm_localisation`](https://github.com/fourier-scan-matcher/fsm-localisation). The section [Coming from fsm_localisation](#coming-from-fsm_localisation) lists what differs. Read the section [Limits](#limits) before you run the node on a robot.
 
 Table of contents
@@ -25,7 +27,9 @@ Table of contents
 
 * [Requirements](#requirements)
 * [Installation](#installation)
+  * [With Docker](#with-docker)
   * [From source](#from-source)
+  * [As a dependency of your own package](#as-a-dependency-of-your-own-package)
 * [Run](#run)
   * [Launch](#launch)
   * [Both modes at once](#both-modes-at-once)
@@ -38,8 +42,10 @@ Table of contents
   * [Odometry mode only](#odometry-mode-only)
   * [Amelioration mode only](#amelioration-mode-only)
   * [Settings of the CHORD estimate](#settings-of-the-chord-estimate)
+* [Results in simulation](#results-in-simulation)
 * [Limits](#limits)
   * [The bounds of the estimate](#the-bounds-of-the-estimate)
+  * [Drives that get lost](#drives-that-get-lost)
   * [The start from the previous motion](#the-start-from-the-previous-motion)
   * [The start from the wheel odometry](#the-start-from-the-wheel-odometry)
   * [Stamps that jump back](#stamps-that-jump-back)
@@ -48,7 +54,6 @@ Table of contents
   * [Noise-free scans](#noise-free-scans)
   * [FFTW and threads](#fftw-and-threads)
 * [Coming from fsm_localisation](#coming-from-fsm_localisation)
-* [As a dependency of your own package](#as-a-dependency-of-your-own-package)
 * [Use the library](#use-the-library)
 
 ## Requirements
@@ -61,13 +66,53 @@ Two faults of ROS libraries, not of this package, can keep a node from ending as
 sudo apt update && sudo apt upgrade
 ```
 
-This package is MIT, but FFTW is GPL v2 or later. The library of this package links FFTW, so a binary built from these sources carries GPL terms if you redistribute it.
+This package is MIT, but FFTW is GPL v2 or later. The library of this package links FFTW, so a binary built from these sources carries GPL terms if you redistribute it. The same holds for a program that links this library, for the released ROS package and for the Docker image. The sources of this package stay MIT.
+
+The files in `chord_localisation/test/data` are derived from public datasets under the Creative Commons Attribution 1.0 licence. [Their note](chord_localisation/test/data/README.md) gives the credit. Only the tests use them, and they are not installed.
 
 ## Installation
+
+### With Docker
+
+The image holds ROS 2 Lyrical, every dependency of this package and a built workspace, so the host needs only git and Docker with its Compose plugin. It holds no visualisation or simulation tools. These commands build it from a clone of this repository:
+
+```bash
+git clone https://github.com/fourier-scan-matcher/chord-localisation.git
+cd chord-localisation
+docker compose -f docker/docker-compose.yml build
+```
+
+The folders `docker/shared-input` and `docker/shared-output` on the host are mounted into the container, as `/home/chord_localisation/shared-input` and `/home/chord_localisation/shared-output`. Use them to give the container a recording and to take one back. At every start, the container makes everything in these two folders readable and writable for every user of the host.
+
+The main process of the container is a shell and not the node. Start the container, and then open a shell in it:
+
+```bash
+docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml exec --user chord_localisation \
+  chord_localisation bash
+```
+
+`--user chord_localisation` is needed because `exec` opens a shell as root without it, and only the shell of that user has the workspace on its path. The commands of the section [Run](#run) work in that shell.
+
+To launch the node without opening a shell first, use `bash -lc`. The ROS environment comes from the profile of the user, and `-l` makes bash read that profile:
+
+```bash
+docker compose -f docker/docker-compose.yml exec --user chord_localisation \
+  chord_localisation bash -lc \
+  'ros2 launch chord_localisation chord_localisation.launch.xml'
+```
+
+The container uses the network of the host, but it does not take over the `ROS_DOMAIN_ID` of the host. Without that variable, ROS 2 uses domain 0. If your robot uses another domain, for example 10, give it to `exec` each time that you open a shell or launch the node:
+
+```bash
+docker compose -f docker/docker-compose.yml exec --user chord_localisation \
+  -e ROS_DOMAIN_ID=10 chord_localisation bash
+```
 
 ### From source
 
 ```bash
+source /opt/ros/lyrical/setup.bash
 mkdir -p ~/ros2_ws/src
 cd ~/ros2_ws/src
 git clone https://github.com/fourier-scan-matcher/chord-localisation.git
@@ -76,11 +121,47 @@ rosdep install --from-paths src --ignore-src -r -y
 colcon build --packages-select chord_localisation
 ```
 
+### As a dependency of your own package
+
+The matcher is usable without the node. Name this package in the manifest of your own package:
+
+```xml
+<depend>chord_localisation</depend>
+```
+
+Then link the target that you want. `chord_localisation::chord_localisation_core` is the matcher on its own and links no ROS library. `chord_localisation::chord_localisation_interface` is the class of the node, `chord_localisation::Interface`, and links the core and the ROS libraries that the class uses.
+
+```cmake
+find_package(chord_localisation REQUIRED)
+
+target_link_libraries(your_target chord_localisation::chord_localisation_core)
+```
+
+Each target carries the headers of this package, the C++20 requirement and Eigen, so you do not have to find Eigen on your side. FFTW stays inside the library. Your package builds without its headers and without looking for it. Only the FFTW runtime library has to be installed, both to link your program and to run it, and `rosdep` installs it with this package.
+
 ## Run
 
 ### Launch
 
-Without arguments, the launch file starts odometry mode:
+Two settings have to fit your sensor driver before the node receives a scan. `scan_topic` is the topic of the scans, and the shipped files read `/base_scan`. `scan_qos_reliability` is `reliable` in the shipped files. A driver that publishes `best_effort` then gives the node nothing. While your driver runs, this command prints the reliability of a topic, here `/scan`:
+
+```bash
+ros2 topic info --verbose /scan
+```
+
+These commands make a copy of the odometry file for a driver that publishes `best_effort` on `/scan`, and start odometry mode with it. Leave out the second `-e` line if your driver publishes `reliable`:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+share=$(ros2 pkg prefix --share chord_localisation)
+sed -e 's#scan_topic: "/base_scan"#scan_topic: "/scan"#' \
+  -e 's/reliability: "reliable"/reliability: "best_effort"/' \
+  $share/config/params_odometry.yaml > ~/params_odometry.yaml
+ros2 launch chord_localisation chord_localisation.launch.xml \
+  params:=$HOME/params_odometry.yaml
+```
+
+Without arguments, the launch file starts odometry mode with the shipped file:
 
 ```bash
 source ~/ros2_ws/install/setup.bash
@@ -111,6 +192,12 @@ These commands make a copy of the odometry file with the frame `chord_laser`, an
 share=$(ros2 pkg prefix --share chord_localisation)
 sed 's/"base_laser_link"/"chord_laser"/' $share/config/params_odometry.yaml > ~/params_odometry.yaml
 ros2 launch chord_localisation chord_localisation.launch.xml params:=$HOME/params_odometry.yaml
+```
+
+If you already made that copy for your sensor driver, make the change in the copy instead of the `sed` line above:
+
+```bash
+sed -i 's/"base_laser_link"/"chord_laser"/' ~/params_odometry.yaml
 ```
 
 This command starts the amelioration node in the second terminal:
@@ -315,7 +402,7 @@ The node reads its settings once, at its start, and they are read-only after tha
 
 Write frame ids without a leading slash, because tf2 rejects one. The node checks this for `odom_frame_id` and for the four frames of amelioration mode. In odometry mode it does not check `global_frame_id`, `base_frame_id` and `lo_frame_id`. It also checks every topic name of its mode, and refuses to start on one that no topic can have.
 
-`size_scan` is the setting to lower when a match takes too long. Any value but 0 lays every scan out at that many rays. Each ray of the scan goes to the nearest ray of the layout, and when several rays go to one, the nearest one counts. The least value is twice the highest harmonic of `schedule` plus two, which is 130 with the default schedule, and the greatest value is 300000. The node refuses to start on a value outside of that. The same two numbers bound the rays to a whole turn that the scan itself has, whatever `size_scan` is, and a scan outside of them is refused. With 0, the first keyframe settles the number in odometry mode, and later scans are laid out at it. In amelioration mode every correction settles its own number. When a match takes longer than the time between its inputs, the node says so, at most every ten seconds, and names this setting.
+`size_scan` is the setting to lower when a match takes too long. Any value but 0 lays every scan out at that many rays. Each ray of the scan goes to the nearest ray of the layout, and when several rays go to one, the nearest one counts. A ray of the layout to which none goes is missing, so a value above the scan's own number of rays leaves rays missing. The least value is twice the highest harmonic of `schedule` plus two, which is 130 with the default schedule, and the greatest value is 300000. The node refuses to start on a value outside of that. The same two numbers bound the rays to a whole turn that the scan itself has, whatever `size_scan` is, and a scan outside of them is refused. With 0, the first keyframe settles the number in odometry mode, and later scans are laid out at it. In amelioration mode every correction settles its own number. When a match takes longer than the time between its inputs, the node says so, at most every ten seconds, and names this setting.
 
 `range_noise` is not needed. Without it the node takes the result of every match as it is, and a match draws nothing at random. With it, the node tests how well each result fits the scan. A result that fails the test makes the match start again from a random pose within the bounds, at most `max_recoveries` times. When every start fails, the result that fits best is published all the same, and the node warns that it fails the test. When a restart passes the test, the node warns with the number of restarts.
 
@@ -336,7 +423,7 @@ Write frame ids without a leading slash, because tf2 rejects one. The node check
 | `max_speed` | The fastest that the sensor can move, in metres per second. A match that moves it faster since the last scan that got a pose is refused. A scan whose stamp is not later than that of the last one is not checked. 0 sets no limit. | 0.0 |
 | `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0 sets no limit. | 0.0 |
 
-The start of a match decides whether the match can succeed, because the result never leaves `xy_bound` and `t_bound` around it. The shipped file takes a new keyframe every 0.50 m or 5 degrees, so the sensor can be further from the keyframe than the `xy_bound` of 0.2 m. The shipped file therefore needs a start from the previous motion or from the wheel odometry. If you switch both off, set `keyframe_distance` below `xy_bound`, and leave room for the motion between two scans.
+The start of a match decides whether the match can succeed, because the result never leaves `xy_bound` and `t_bound` around it. The shipped file takes a new keyframe every 0.50 m or 5 degrees, so the sensor can be further from the keyframe than the `xy_bound` of 0.2 m. The shipped file therefore needs a start from the previous motion or from the wheel odometry. If you switch both off, set `keyframe_distance` to half of `xy_bound` at most. Every match then starts at the keyframe. It can follow a step between two scans only up to `xy_bound` less the distance that the sensor has already gone from the keyframe. In the worst case that is `xy_bound` less `keyframe_distance`. With a keyframe every 0.10 m and the shipped bound, that is a step of 0.10 m. It stands for 1 m/s at 10 scans per second, and for 0.5 m/s at 5 (all derived). At 5 scans per second, 11 of 72 simulated drives with that setting ended more than 1 m off. All 11 had a top speed above 1 m/s (measured). At 10 scans per second a keyframe every 0.15 m, with the bound at 0.2 m, lost 36 to 42 of 216 drives by more than 1 m, and a keyframe every 0.10 m lost 1 to 17 (measured). The section [Drives that get lost](#drives-that-get-lost) gives the table.
 
 With `start_from_wheel_odometry` on, `base_frame_id` may not be the frame of the scan when your tree places that frame on the robot. The transform that the node publishes would cut the frame off from the wheel odometry. In a simulated drive with the shipped `base_frame_id`, the node could no longer place the sensor in `odom` after its first step. With another `base_frame_id` it could (measured).
 
@@ -383,9 +470,21 @@ These settings belong to the matching method, and both modes read them. The defa
 | `acceptance_deviations` | The limit of the acceptance test, in deviations of the noise. | 4.0 |
 | `acceptance_offset` | What is added to the limit of the acceptance test, in metres. | 0.001 |
 
+## Results in simulation
+
+The table compares CHORD with two earlier methods, [FSM](https://doi.org/10.1109/IROS47612.2022.9981228) and [X1SMSM](https://doi.org/10.1016/j.array.2023.100288), on the same simulated scans. Each cell gives the median position error, and the share of the matches that end more than 0.1 m or 0.1 rad from the true pose. Each row holds about 10000 matches in the rooms of five public datasets, with 360 rays and a range noise of 0.03 m. The initial estimate is up to 0.2 m off along x and along y and up to 0.786 rad off in heading (all measured).
+
+| Matched against | CHORD | FSM | X1SMSM |
+| --- | --- | --- | --- |
+| a right map | 2.4 mm, 0.00 % | 5.2 mm, 1.42 % | 6.0 mm, 2.26 % |
+| a map whose corners are off by a noise of 0.05 m | 24.8 mm, 6.04 % | 32.3 mm, 9.97 % | 42.5 mm, 17.96 % |
+| an earlier scan | 4.4 mm, 0.14 % | 7.9 mm, 2.32 % | 11.6 mm, 6.70 % |
+
+Against the wrong map, the largest errors of CHORD are above those of FSM. The 99th percentile of the position error is 289 mm there, and that of FSM is 205 mm. One match of CHORD takes about 0.3 ms on one core of an i7-13700H (measured). [How CHORD works](chord_localisation/doc/chord.md#how-accurate-it-is) gives the other noise levels, and [Maintaining CHORD](chord_localisation/doc/chord_maintenance.md#how-the-figures-were-made) says how the figures were made. No figure in this repository comes from a real robot.
+
 ## Limits
 
-Each statement in this section says where it comes from. "Measured" means that it was measured in simulation. "Read from the code" means that nobody has measured it. "Inferred" means that it is a conclusion which a measurement could still overturn.
+Each statement in this section says where it comes from. "Measured" means that it was measured in simulation. "Read from the code" means that nobody has measured it. "Derived" means that it follows by arithmetic from other statements.
 
 ### The bounds of the estimate
 
@@ -393,11 +492,27 @@ The estimate stays within `xy_bound` and `t_bound` of its start. It does not sea
 
 When the true pose lies beyond the bounds, the node publishes a wrong pose without a warning. With the defaults of the code, where each match starts at the last scan, a sensor that moved 0.30 m from scan to scan gave steps of 0.20 m (measured). With the shipped odometry file the same holds for the first match, because there is no previous motion yet. The sensor may therefore not move further than the bounds between the first two scans after `start` (read from the code).
 
+### Drives that get lost
+
+Odometry mode adds up the results of its matches, and it can lose its way without a warning. The odometry class of the library was run on 216 simulated drives, without speed limits and at 10 scans per second. The top speed of a drive was 0.2 to 1.5 m/s, and the sensor turned on the spot and in arcs. The table gives the number of drives whose last pose lay more than 1 m from the truth (measured). In the last two rows both starts from a motion were off.
+
+| Setting | Range noise 0.01 m | 0.03 m | 0.10 m |
+| --- | --- | --- | --- |
+| The shipped file, with a keyframe every 0.50 m and the start from the previous motion | 1 | 9 | 16 |
+| A keyframe every 0.10 m and the start at the keyframe | 8 | 1 | 17 |
+| A keyframe every 0.15 m and the start at the keyframe | 42 | 36 | 40 |
+
+Every scan after the first one got a pose in all of these drives. So no warning tells you that a drive is lost (measured).
+
+With the shipped file, a wrong step came three times in a row or more on 0, 2 and 14 of the 216 drives (measured). A step counts as wrong when it is longer than twice the true step plus 5 cm, or turns more than twice the true turn plus 2 degrees. No such run went on to the end of a drive.
+
+Turning on the spot in small rooms is a weak point of the shipped file. Each match turns a little too far there, and the errors add up. This was measured on 24 further drives through small rooms, with the direction of each about-turn drawn at random and a range noise of 0.03 m. The shipped file lost 4 of them. A keyframe every 0.10 m with the start at the keyframe lost none. [Maintaining CHORD](chord_localisation/doc/chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion) has the full comparison.
+
 ### The start from the previous motion
 
-The shipped odometry file switches `start_from_previous_motion` on. The node scales the previous motion by the time since the last scan that got a pose. When scans go missing and the sensor slows down meanwhile, the start of the next match lies too far on, by the way that the sensor did not go. When that is more than `xy_bound`, the match cannot reach the right pose. The error stays in the accumulated pose, and no warning tells you. The table gives four drives with the shipped odometry file, 10 scans per second and a range noise of 1 cm (measured):
+The shipped odometry file switches `start_from_previous_motion` on. The node scales the previous motion by the time since the last scan that got a pose. When scans go missing and the sensor slows down meanwhile, the start of the next match lies too far on, by the distance that the sensor did not go. When that is more than `xy_bound`, the match cannot reach the right pose. The error stays in the accumulated pose, and no warning tells you. The table gives four drives with the shipped odometry file, 10 scans per second and a range noise of 1 cm (measured):
 
-| Before the gap | Gap | During the gap the sensor moved | Accumulated way | Right way |
+| Before the gap | Gap | During the gap the sensor moved | Accumulated distance | Right distance |
 | --- | --- | --- | --- | --- |
 | 1 m/s | 1 s | 0.10 m | 1.91 m | 1.20 m |
 | 0.5 m/s | 2 s | 0 m | 1.82 m | 1.00 m |
@@ -406,21 +521,29 @@ The shipped odometry file switches `start_from_previous_motion` on. The node sca
 
 In the last drive, the small false motion between the last two scans before the gap was scaled up by 600.
 
-When the start lies so far on that it is outside the keyframe, the scan gets no pose. The node then forgets the previous motion, and the next match starts at the last pose. After gaps of 10 s and of 20 s in which the sensor moved 0.10 m, only the first scan got no pose, and the poses after it were right (measured). `stop` and `start` also make the node forget the previous motion. With them around the gap of 1 s in the first row, the accumulated way was right (measured).
+When the start lies so far on that it is outside the keyframe, the scan gets no pose. The node then forgets the previous motion, and the next match starts at the last pose. After gaps of 10 s and of 20 s in which the sensor moved 0.10 m, only the first scan got no pose, and the poses after it were right (measured). `stop` and `start` also make the node forget the previous motion. With them around the gap of 1 s in the first row, the accumulated distance was right (measured).
 
-A match from the last pose can only reach a sensor that is still within the bounds. After a gap of 10 s in which the sensor moved 1.50 m, the accumulated way was 1.90 m where 2.60 m was right. With `stop` and `start` around that gap it was 1.85 m (both measured).
+A match from the last pose can only reach a sensor that is still within the bounds. After a gap of 10 s in which the sensor moved 1.50 m, the accumulated distance was 1.90 m where 2.60 m was right. With `stop` and `start` around that gap it was 1.85 m (both measured).
 
-If your robot has wheel odometry in its transform tree, set `start_from_wheel_odometry`, because the wheels know what happened in the gap. With it, the gap of 1 s in the first row and the gap of 10 s with 1.50 m gave the right way (measured). Read the note on `base_frame_id` under [Odometry mode only](#odometry-mode-only) and the next section first.
+If your robot has wheel odometry in its transform tree, set `start_from_wheel_odometry`, because the wheels know what happened in the gap. With it, the gap of 1 s in the first row and the gap of 10 s with 1.50 m gave the right distance (measured). Read the note on `base_frame_id` under [Odometry mode only](#odometry-mode-only) and the next section first.
 
 `max_speed` and `max_turn_rate` refuse a match that is faster than your robot can be. They stop a wrong motion of that size from being passed on to the next match. They do not catch a start that lies too far on after a gap, because the wrong step is no faster than the drive before the gap. In the first row of the table the step was 0.81 m in 1 s, and a `max_speed` of 1.5 let it through (measured). Set each limit clearly above the fastest motion of your robot, because the noise of the estimate counts too. A `max_speed` of 1.0 refused most scans of a drive at 1 m/s (measured).
 
-You can also set `start_from_previous_motion: false`. Then `keyframe_distance` has to lie below `xy_bound`, as the section [Odometry mode only](#odometry-mode-only) says. With the shipped 0.50 m and no start from a motion, the reported pose stayed at 0.20 m while the sensor drove on, without a warning (measured).
+You can also set `start_from_previous_motion: false`. That trades one fault for another. A match then starts at the keyframe, so it cannot reach a sensor that kept its speed through a gap. The table compares the two on simulated drives with one gap, at a range noise of 0.03 m. It gives the median error of 60 drives, 5 s after the gap (measured):
+
+| In the gap the sensor | Gap | The shipped file | `start_from_previous_motion: false`, a keyframe every 0.10 m |
+| --- | --- | --- | --- |
+| keeps its speed | 2 s | 1.3 cm | 179 cm |
+| brakes to a stop | 2 s | 120 cm | 17 cm |
+| stands still, as before and after the gap | 60 s | 105 cm | 0.3 cm |
+
+With `start_from_previous_motion: false`, `keyframe_distance` has to be half of `xy_bound` at most, as the section [Odometry mode only](#odometry-mode-only) says. With the shipped 0.50 m and no start from a motion, the reported pose stayed at 0.20 m while the sensor drove on, without a warning (measured).
 
 ### The start from the wheel odometry
 
 With `start_from_wheel_odometry`, the wheels can put the start of a match outside the area that the keyframe saw, for example after a gap that ends in the next room, or when the wheel odometry restarts at zero. A match from that start has no result. The node then matches the same scan once more from the last pose, and warns at most every 10 s that it left the wheels out for that scan. The scans after it use the wheels again.
 
-The motion that the sensor made in the gap is lost when it is more than the bounds allow. In a test of the library, the node was stopped, the sensor went 11 m into the next room, and the node was started again. Every one of the 300 scans after that got a pose, but the pose did not hold the 11 m (measured). Before this second match existed, none of them got a pose.
+The motion that the sensor made in the gap is lost when it is more than the bounds allow. This was measured on the odometry class of the library, without the node. The sensor went 11 m into the next room without a scan. The class was then told to forget the previous motion, which is what the `start` service of the node does after a `stop`. Every one of the 300 scans after that got a pose, but the pose did not hold the 11 m (measured).
 
 A smaller jump of the wheel odometry, which leaves the start inside the area that the keyframe saw, gives a match near a wrong start without a warning (read from the code). `max_speed` and `max_turn_rate` refuse a jump that is faster than the sensor can move.
 
@@ -434,7 +557,7 @@ A recording that is played in a loop also puts the sensor back to where the reco
 
 Amelioration mode reads such a sensor. Odometry mode expects a whole turn. It lays a narrower scan out over a whole turn, with the rest missing, and does not refuse it for being narrow (read from the code).
 
-The tests of this package cover missing rays in simulation. The estimate found the true pose with a quarter of the rays missing in one block, in the scan or in the earlier scan that it was matched against. Against a map it also did so with 220 of 360 rays missing in one block. These scans had no noise. One test runs the node in odometry mode with a sensor of 270 degrees and a range noise of 1 cm. Odometry with a sensor between 270 and 180 degrees has not been tested. With one that sees no more than about half a turn there is no odometry, as the next section says.
+The tests of this package cover missing rays in simulation. The estimate found the true pose with a quarter of the rays missing in one block, in the scan or in the earlier scan that it was matched against. Against a map it also did so with 220 of 360 rays missing in one block. These scans had no noise. With noise a wide gap costs accuracy. At a range noise of 0.03 m, 25 % of the rays were missing in one block, in both scans. Of the matches against an earlier scan, 2.29 % then ended more than 0.1 m or 0.1 rad off, against 0.14 % with no ray missing (measured). [Maintaining CHORD](chord_localisation/doc/chord_maintenance.md#missing-rays-and-bridges) gives the other cases. One test runs the node in odometry mode with a sensor of 270 degrees and a range noise of 1 cm. Odometry with a sensor between 270 and 180 degrees has not been tested. With one that sees no more than about half a turn there is no odometry, as the next section says.
 
 ### A scan with half a turn missing
 
@@ -446,7 +569,7 @@ With 200 degrees missing from the very first scan, every scan after the new firs
 
 A simulator with a perfect lidar can stop the odometry. In 400 matches against an earlier scan, a sensor moved along the long walls of a room, and the ranges had no noise. All 400 matches gave no motion. With a range noise of 1 mm it was 122 of 400, with 2 mm 6 of 400, and from 3 mm on none (measured on the library).
 
-How much noise is enough depends on the room and on the step. In a second run of 4000 matches in random rectangular rooms, 6 matches still gave no motion at 5 mm, and none did at 10 mm (measured on the library). Add a noise of about 10 mm to the ranges of such a simulator.
+How much noise is enough depends on the room and on the step. A second run had 4000 matches for each noise, in random rectangular rooms. There, 6 matches still gave no motion at 5 mm, and none did at 10 mm (measured on the library). Add a noise of about 10 mm to the ranges of such a simulator.
 
 The cause is that more than half of the ranges do not change at all when the sensor moves along two parallel walls. The matcher takes its limit on a range difference from the median of the differences. In a run of 400 noise-free matches, that median was zero to within rounding every time (measured on the library). Every range that did change then counts as an outlier.
 
@@ -458,9 +581,11 @@ The lock is inside the library and covers only the calls that the library makes.
 
 ## Coming from fsm_localisation
 
+This section compares the package with version 1.1.0 of `fsm_localisation`. Version 1.0.0 lacks the keyframes, both starts from a motion, `odom_frame_id` and the speed limits, and always matches a scan against the one before it. What the section says about these settings holds for 1.1.0 only.
+
 The node of this package takes the place of the node of [`fsm_localisation`](https://github.com/fourier-scan-matcher/fsm-localisation). The topics, the message types, the services, the transforms and the launch arguments are the same, with `chord_localisation` in every name where the other package has `fsm_localisation`. To swap one node for the other, use the parameter files of this package and carry your own topics and frames over.
 
-Do not pass a parameter file of `fsm_localisation` to this node. The node starts with it and ignores the settings that it does not know, without a message (measured). The shipped odometry file of `fsm_localisation` also leaves the keyframes and the start from the previous motion off. A sensor that moves more than `xy_bound` from scan to scan then gets wrong steps, see [The bounds of the estimate](#the-bounds-of-the-estimate).
+Do not pass a parameter file of `fsm_localisation` to this node. The node starts with it and ignores the settings that it does not know, without a message (measured). The shipped odometry file of `fsm_localisation` leaves the keyframes and both starts from a motion off. A sensor that moves more than `xy_bound` from scan to scan then gets wrong steps, see [The bounds of the estimate](#the-bounds-of-the-estimate).
 
 These parameters belong to the matcher of `fsm_localisation` and do not exist here: `min_magnification_size`, `max_magnification_size`, `num_iterations`, `max_counter`, `ray_search`, `enforce_early_gearup`, `enforce_translation_bound`, `recover_on_failed_sift` and `map_scan_method`.
 
@@ -484,24 +609,6 @@ The parameters, the inputs and the outputs of the table have the same name in bo
 | Stamps that jump back | With a speed limit or the start from the previous motion, every scan can be refused until the stamps pass the old one. | The next scan is matched without the time, the previous motion and the speed limits, and the scans after it are timed from it. |
 | `stop` | It answers at once, and the result of a running match can still follow. | It waits for the running match, and nothing follows. |
 | Shipped odometry file | Every scan is a keyframe, and a match starts at the keyframe. | A keyframe comes every 0.50 m or 5 degrees, and a match starts from the previous motion. |
-
-## As a dependency of your own package
-
-The matcher is usable without the node. Name this package in the manifest of your own package:
-
-```xml
-<depend>chord_localisation</depend>
-```
-
-Then link the target that you want. `chord_localisation::chord_localisation_core` is the matcher on its own and links no ROS library. `chord_localisation::chord_localisation_interface` is the class of the node, `chord_localisation::Interface`, and links the core and the ROS libraries that the class uses.
-
-```cmake
-find_package(chord_localisation REQUIRED)
-
-target_link_libraries(your_target chord_localisation::chord_localisation_core)
-```
-
-Each target carries the headers of this package, the C++20 requirement and Eigen, so you do not have to find Eigen on your side. FFTW stays inside the library. Your package builds without its headers and without looking for it. Only the FFTW runtime library has to be installed, both to link your program and to run it, and `rosdep` installs it with this package.
 
 ## Use the library
 

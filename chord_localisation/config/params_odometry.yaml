@@ -43,8 +43,9 @@
     # sees no more than half a turn gives no odometry.
     scan_topic: "/base_scan"
 
-    # Optional; where an initial pose estimate may be provided. Otherwise the
-    # trajectory starts at (0,0,0).
+    # Optional; where an initial pose may be provided. The node reads one
+    # message here when its service set_initial_pose is called, and nothing
+    # otherwise. Without such a call the trajectory starts at (0,0,0).
     initial_pose_topic: "/amcl_pose"
 
     # The pose accumulated from every match so far, the whole trajectory, and
@@ -76,10 +77,12 @@
     # the session, and every later scan is laid out at it.
     #
     # Any other value lays every scan out at that many rays. Each ray of the
-    # layout takes the ray of the scan nearest to it, so a lower value drops
-    # rays and a match takes less time. This is the setting to reach for when a
-    # match takes longer than the interval between scans. The node says so when
-    # that happens.
+    # scan goes to the nearest ray of the layout, and when several rays go to
+    # one, the nearest one counts. A lower value therefore drops rays, and a
+    # match takes less time. A ray of the layout to which none goes is missing,
+    # so a value above the scan's own number of rays leaves rays missing. This
+    # is the setting to reach for when a match takes longer than the interval
+    # between scans. The node says so when that happens.
     #
     # The least number of rays is twice the highest harmonic of the schedule
     # below plus two, which is 130 for harmonic 64, and the most is 300000. A
@@ -185,9 +188,14 @@
     # That motion is scaled by the time since the scan before over the time
     # it took, so a scan after dropped scans starts as far on as the sensor
     # went at the same speed and turning rate. Off, every match starts at the
-    # keyframe's pose. The estimate stays within xy_bound of its start, so the
-    # keyframe above, which may lie 0.50 m away, needs this setting or the next
-    # one.
+    # keyframe's pose, unless the start from the wheel odometry below is on. The
+    # estimate stays within xy_bound of its start, so the keyframe above, which
+    # may lie 0.50 m away, needs this setting or the next one.
+    #
+    # With both of them off, set keyframe_distance to half of xy_bound at most.
+    # A match can then follow a step between two scans only up to xy_bound less
+    # the distance that the sensor has already gone from the keyframe. In the
+    # worst case that is xy_bound less keyframe_distance.
     #
     # The limit of this setting is a gap between two scans in which the sensor
     # slowed down. The start then lies too far on, by the way that the sensor

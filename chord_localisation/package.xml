@@ -6,6 +6,7 @@
   <maintainer email="alexandros.filotheou@gmail.com">Alexandros Filotheou</maintainer>
   <author email="alexandros.filotheou@gmail.com">Alexandros Filotheou</author>
   <license file="LICENSE">MIT</license>
+  <license file="test/data/LICENSE">CC-BY-1.0</license>
 
   <url type="repository">https://github.com/fourier-scan-matcher/chord-localisation</url>
   <url type="bugtracker">https://github.com/fourier-scan-matcher/chord-localisation/issues</url>

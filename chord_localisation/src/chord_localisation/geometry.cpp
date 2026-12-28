@@ -172,8 +172,12 @@ void visitEdges(std::size_t vertex_count,
   visitRing(vertex_count);
 }
 
-/** @brief Returns whether the edge between two vertices crosses the line that
- * runs from a position along x. */
+/**
+ * @brief Returns whether the edge between two vertices crosses the line that
+ * runs from a position along x.
+ * @details This is the crossings test of E. Haines, "Point in Polygon
+ * Strategies", Graphics Gems IV, 1994.
+ */
 bool crossesLineFrom(const Pose& pose, const Point& tail, const Point& head)
 {
   const bool tail_above = tail.y >= pose.y;

@@ -1,5 +1,5 @@
 #______________________________________________________________________________
-# Amelioration: match a scan against a map and report where the sensor actually
+# Amelioration: match a scan against a map and report where the robot actually
 # was, correcting a pose estimate somebody else produced. A map and a stream of
 # estimates are both needed.
 #
@@ -124,10 +124,12 @@
     # one correction is never compared against another.
     #
     # Any other value lays every scan out at that many rays. Each ray of the
-    # layout takes the ray of the scan nearest to it, so a lower value drops
-    # rays and a match takes less time. This is the setting to reach for when a
-    # correction takes longer than the interval between estimates. The node
-    # says so when that happens.
+    # scan goes to the nearest ray of the layout, and when several rays go to
+    # one, the nearest one counts. A lower value therefore drops rays, and a
+    # match takes less time. A ray of the layout to which none goes is missing,
+    # so a value above the scan's own number of rays leaves rays missing. This
+    # is the setting to reach for when a correction takes longer than the
+    # interval between estimates. The node says so when that happens.
     #
     # The least number of rays is twice the highest harmonic of the schedule
     # below plus two, which is 130 for harmonic 64, and the most is 300000. A
