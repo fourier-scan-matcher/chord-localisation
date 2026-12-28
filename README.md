@@ -184,20 +184,12 @@ The launch file takes three arguments. `namespace` defaults to `/`, `node_name` 
 
 Two nodes can run side by side, one in each mode. Start the same launch file twice, in two terminals.
 
-First give the odometry node a `base_frame_id` that nothing else in your transform tree uses. Its shipped value is `base_laser_link`, and the odometry node publishes a transform for that frame. A frame has one parent. If your tree already places `base_laser_link` on the robot, the transform of the odometry node takes that place, and the amelioration node can no longer find the sensor on the robot. In a simulated room with the two shipped files, every correction after the first step of the odometry was refused for this reason. With another `base_frame_id`, every correction was made (measured).
+Both nodes can run with the shipped files. The odometry node publishes its transform for a frame of its own, `chord_localisation/sensor`, so the sensor keeps its place on the robot in your transform tree. In a simulated room with the two shipped files, every correction was made while the odometry ran (measured).
 
-These commands make a copy of the odometry file with the frame `chord_laser`, and start the odometry node with it:
-
-```bash
-share=$(ros2 pkg prefix --share chord_localisation)
-sed 's/"base_laser_link"/"chord_laser"/' $share/config/params_odometry.yaml > ~/params_odometry.yaml
-ros2 launch chord_localisation chord_localisation.launch.xml params:=$HOME/params_odometry.yaml
-```
-
-If you already made that copy for your sensor driver, make the change in the copy instead of the `sed` line above:
+This command starts the odometry node. If you made a copy of its file for your sensor driver, add `params:=$HOME/params_odometry.yaml`:
 
 ```bash
-sed -i 's/"base_laser_link"/"chord_laser"/' ~/params_odometry.yaml
+ros2 launch chord_localisation chord_localisation.launch.xml
 ```
 
 This command starts the amelioration node in the second terminal:
@@ -208,7 +200,7 @@ ros2 launch chord_localisation chord_localisation.launch.xml \
   params:=$(ros2 pkg prefix --share chord_localisation)/config/params_amelioration.yaml
 ```
 
-Two nodes may not share a name, so the second one needs its `node_name`. The two parameter files also carry different names for `pose_estimate_topic`. Both modes publish a pose there, but the two message types differ, so the two nodes may not share that topic. The topics are written out in the files, so they do not change when you change `node_name`.
+Two nodes may not share a name, so the second one needs its `node_name`. The two parameter files also carry different names for `pose_estimate_topic`. Both modes publish a pose there, but the two message types differ, so the two nodes may not share that topic. The topics and the frame of the odometry node are written out in the files, so they do not change when you change `node_name`.
 
 Both parameter files are keyed by the wildcard `/**:` and not by a node name, so a file applies whatever the node is called. A node reads only the settings of its own mode. A value that the other mode would refuse does not stop it.
 
@@ -261,7 +253,9 @@ Every message carries the timestamp of the scan that produced it. A replay of a 
 
 The pose of the message on `lo_topic` is the displacement in metres and radians, in the frame of the sensor at the last scan that got a pose. Its covariance holds x, y and yaw, in rows and columns 0, 1 and 5 of the 6 by 6 matrix. The other entries are 0. The covariance is that of the latest match against the keyframe, turned to the axes of the displacement. It is not the covariance of the difference between two matches, although the displacement usually is such a difference. When a match has no covariance, the squares of the bounds stand on the diagonal, which are `xy_bound` squared for x and for y and `t_bound` squared for yaw. Zeros would read as certainty.
 
-The velocity on `lo_topic` is the displacement divided by the time since the last scan that got a pose. When that time is zero or negative, the velocity is 0 and the node warns. The covariance of the velocity is always 0, which means that the node does not give one.
+The velocity on `lo_topic` is the displacement divided by the time since the last scan that got a pose. It is given along the same axes of the sensor as the displacement. When that time is zero or negative, the velocity is 0 and the node warns. The covariance of the velocity is always 0, which means that the node does not give one.
+
+The `child_frame_id` of the message is the frame that the scan names, which is the frame of the sensor. A reader of the message can therefore carry the velocity to the robot through the transform tree of the robot. The `frame_id` of the message is `lo_frame_id`.
 
 A scan gets no pose, and nothing is published for it, in these cases:
 
@@ -297,7 +291,7 @@ lo_frame_id <- base_frame_id
 
 This transform holds the displacement since the last scan that got a pose, as `lo_topic` does. It does not hold the accumulated pose, which is on `pose_estimate_topic`.
 
-If your transform tree already has `base_frame_id`, this transform takes the place of the one that is there, and the frame is cut off from its old parent. Give `base_frame_id` a name of its own when another node, or this node with `start_from_wheel_odometry`, needs that old place.
+`base_frame_id` names only the child of this transform. The messages on `lo_topic` name the frame of the scan instead. By default `base_frame_id` is a frame of the node's own, so this transform takes no frame of your tree away. A frame has one parent only. If you set `base_frame_id` to a frame that your tree already has, this transform cuts it off from its old parent. With the frame of the sensor on the robot, an amelioration node beside this one can then make no correction. A start from the wheel odometry then loses the sensor in `odom_frame_id` (both measured).
 
 ### Amelioration mode
 
@@ -364,7 +358,7 @@ Every refusal is a sentence. `correct_once` returns it as its message. For an es
 - The estimate places the sensor outside the free space of the map. That is a position outside the map, on a cell of which nothing is known, or beyond a wall.
 - No ray has both a range in the scan and a known wall in the map.
 
-The node does not refuse a correction because the match is poor. A result that lies on the bounds around the estimate is published like any other. A result that fails the acceptance test of `range_noise` after all restarts is published too. In that case the node warns, and the message of `correct_once` says that the published pose fails the test.
+The node does not refuse a correction because the match is poor. Two kinds of doubtful result are published with a warning. One is a result that lies on the bounds around the estimate. This warning comes at most every ten seconds. The other is a result that fails the acceptance test of `range_noise` after all restarts. This warning comes for every such result. The message of `correct_once` names both too, for example `corrected, but the published pose lies on the bound around the start of its match (xy_bound), so the match was cut there and the pose may be wrong`. The section [The bounds of the estimate](#the-bounds-of-the-estimate) says how far you can rely on the warning about the bounds.
 
 ## Parameters
 
@@ -389,7 +383,7 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `scan_topic` | Where the scans are read. | `/base_scan` |
 | `pose_estimate_topic` | Where the answer of the node is published. The message type differs by mode. | `<node name>/pose_estimate` |
 | `global_frame_id` | The frame of the published poses. In amelioration mode it is also the frame of the map. | `map` |
-| `base_frame_id` | The frame that odometry mode names as that of the sensor. Amelioration mode does not use it, because it takes the frame from the scan. | `base_laser_link` |
+| `base_frame_id` | The child of the transform that odometry mode publishes in `lo_frame_id`, see [Transforms published](#transforms-published). It names nothing else. By default it is a frame of the node's own and not that of the sensor. Both modes read the frame of the sensor from the scan. Amelioration mode does not use this setting. | `<node name>/sensor` |
 | `size_scan` | The number of rays that a scan is matched at. With 0 it is the number that a whole turn has at the scan's own angle between two rays. | 0 |
 | `xy_bound` | The bound of the estimate around its start, along x and along y, in metres. | 0.2 |
 | `t_bound` | The bound of the estimate around its start in heading, in radians. | 0.786 |
@@ -424,8 +418,6 @@ Write frame ids without a leading slash, because tf2 rejects one. The node check
 | `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0 sets no limit. | 0.0 |
 
 The start of a match decides whether the match can succeed, because the result never leaves `xy_bound` and `t_bound` around it. The shipped file takes a new keyframe every 0.50 m or 5 degrees, so the sensor can be further from the keyframe than the `xy_bound` of 0.2 m. The shipped file therefore needs a start from the previous motion or from the wheel odometry. If you switch both off, set `keyframe_distance` to half of `xy_bound` at most. Every match then starts at the keyframe. It can follow a step between two scans only up to `xy_bound` less the distance that the sensor has already gone from the keyframe. In the worst case that is `xy_bound` less `keyframe_distance`. With a keyframe every 0.10 m and the shipped bound, that is a step of 0.10 m. It stands for 1 m/s at 10 scans per second, and for 0.5 m/s at 5 (all derived). At 5 scans per second, 11 of 72 simulated drives with that setting ended more than 1 m off. All 11 had a top speed above 1 m/s (measured). At 10 scans per second a keyframe every 0.15 m, with the bound at 0.2 m, lost 36 to 42 of 216 drives by more than 1 m, and a keyframe every 0.10 m lost 1 to 17 (measured). The section [Drives that get lost](#drives-that-get-lost) gives the table.
-
-With `start_from_wheel_odometry` on, `base_frame_id` may not be the frame of the scan when your tree places that frame on the robot. The transform that the node publishes would cut the frame off from the wheel odometry. In a simulated drive with the shipped `base_frame_id`, the node could no longer place the sensor in `odom` after its first step. With another `base_frame_id` it could (measured).
 
 ### Amelioration mode only
 
@@ -490,7 +482,14 @@ Each statement in this section says where it comes from. "Measured" means that i
 
 The estimate stays within `xy_bound` and `t_bound` of its start. It does not search the map, so amelioration mode does not find a robot that is lost (read from the code).
 
-When the true pose lies beyond the bounds, the node publishes a wrong pose without a warning. With the defaults of the code, where each match starts at the last scan, a sensor that moved 0.30 m from scan to scan gave steps of 0.20 m (measured). With the shipped odometry file the same holds for the first match, because there is no previous motion yet. The sensor may therefore not move further than the bounds between the first two scans after `start` (read from the code).
+When the true pose lies beyond the bounds, the node publishes a wrong pose. With the defaults of the code, where each match starts at the last scan, a sensor that moved 0.30 m from scan to scan gave steps of 0.20 m (measured). With the shipped odometry file the same holds for the first match, because there is no previous motion yet. A first step of 0.30 m came out as 0.20 m (measured). The sensor may therefore not move further than the bounds between the first two scans after `start`.
+
+The node warns when a published pose lies on `xy_bound` or `t_bound` around the start of its match. It does so in both modes, at most every ten seconds. A bound of 0 holds the result at its start and gives no warning. In all of the cases above it gave this warning (measured). The warning helps, but it proves little:
+
+- No warning does not mean that the pose is right. The library was run on 80000 matches in four simulated rooms, with the start off along one axis. With the start 0.25 m off, all results lay on the bound. With 0.35 m and 0.50 m, 75 to 100 % did, and the fewest in a hall of 30 by 4 m. The others ended at a wrong pose within the bounds, where nothing tells them from a good one (measured, only for `xy_bound`).
+- A warning does not always mean that the true pose lies beyond the bound. With the start 0.10 m and 0.18 m off, none of 32000 results lay on the bound. These matches had a right reference and a range noise of 1 cm. With a map whose corners are off by a noise of 5 cm it is different. The true pose was always within reach there, and 12.6 % of the results still lay on a bound. These were 3.7 cm off in the median. With a right map and a range noise of 3 cm it was 0.9 %, and these were 3 mm off (all measured on the library).
+
+So check a pose that comes with this warning, and do not take its absence for a proof. [Maintaining CHORD](chord_localisation/doc/chord_maintenance.md#results-on-the-bounds) has the figures.
 
 ### Drives that get lost
 
@@ -502,7 +501,7 @@ Odometry mode adds up the results of its matches, and it can lose its way withou
 | A keyframe every 0.10 m and the start at the keyframe | 8 | 1 | 17 |
 | A keyframe every 0.15 m and the start at the keyframe | 42 | 36 | 40 |
 
-Every scan after the first one got a pose in all of these drives. So no warning tells you that a drive is lost (measured).
+Every scan after the first one got a pose in all of these drives. The warning about the bounds does not find most of the lost drives either. With the shipped file, 5 of the 26 lost drives had a result on a bound, and so had 27 of the 622 other drives (measured).
 
 With the shipped file, a wrong step came three times in a row or more on 0, 2 and 14 of the 216 drives (measured). A step counts as wrong when it is longer than twice the true step plus 5 cm, or turns more than twice the true turn plus 2 degrees. No such run went on to the end of a drive.
 
@@ -510,7 +509,7 @@ Turning on the spot in small rooms is a weak point of the shipped file. Each mat
 
 ### The start from the previous motion
 
-The shipped odometry file switches `start_from_previous_motion` on. The node scales the previous motion by the time since the last scan that got a pose. When scans go missing and the sensor slows down meanwhile, the start of the next match lies too far on, by the distance that the sensor did not go. When that is more than `xy_bound`, the match cannot reach the right pose. The error stays in the accumulated pose, and no warning tells you. The table gives four drives with the shipped odometry file, 10 scans per second and a range noise of 1 cm (measured):
+The shipped odometry file switches `start_from_previous_motion` on. The node scales the previous motion by the time since the last scan that got a pose. When scans go missing and the sensor slows down meanwhile, the start of the next match lies too far on, by the distance that the sensor did not go. When that is more than `xy_bound`, the match cannot reach the right pose. The error stays in the accumulated pose. The table gives four drives with the shipped odometry file, 10 scans per second and a range noise of 1 cm. In each of them the result ended on the bound, and the node warned (measured):
 
 | Before the gap | Gap | During the gap the sensor moved | Accumulated distance | Right distance |
 | --- | --- | --- | --- | --- |
@@ -523,9 +522,9 @@ In the last drive, the small false motion between the last two scans before the 
 
 When the start lies so far on that it is outside the keyframe, the scan gets no pose. The node then forgets the previous motion, and the next match starts at the last pose. After gaps of 10 s and of 20 s in which the sensor moved 0.10 m, only the first scan got no pose, and the poses after it were right (measured). `stop` and `start` also make the node forget the previous motion. With them around the gap of 1 s in the first row, the accumulated distance was right (measured).
 
-A match from the last pose can only reach a sensor that is still within the bounds. After a gap of 10 s in which the sensor moved 1.50 m, the accumulated distance was 1.90 m where 2.60 m was right. With `stop` and `start` around that gap it was 1.85 m (both measured).
+A match from the last pose can only reach a sensor that is still within the bounds. After a gap of 10 s in which the sensor moved 1.50 m, the accumulated distance was 1.90 m where 2.60 m was right. With `stop` and `start` around that gap it was 1.85 m. The node warned in both cases (all measured).
 
-If your robot has wheel odometry in its transform tree, set `start_from_wheel_odometry`, because the wheels know what happened in the gap. With it, the gap of 1 s in the first row and the gap of 10 s with 1.50 m gave the right distance (measured). Read the note on `base_frame_id` under [Odometry mode only](#odometry-mode-only) and the next section first.
+If your robot has wheel odometry in its transform tree, set `start_from_wheel_odometry`, because the wheels know what happened in the gap. With it, the gap of 1 s in the first row and the gap of 10 s with 1.50 m gave the right distance (measured). Read the next section first.
 
 `max_speed` and `max_turn_rate` refuse a match that is faster than your robot can be. They stop a wrong motion of that size from being passed on to the next match. They do not catch a start that lies too far on after a gap, because the wrong step is no faster than the drive before the gap. In the first row of the table the step was 0.81 m in 1 s, and a `max_speed` of 1.5 let it through (measured). Set each limit clearly above the fastest motion of your robot, because the noise of the estimate counts too. A `max_speed` of 1.0 refused most scans of a drive at 1 m/s (measured).
 
@@ -537,7 +536,7 @@ You can also set `start_from_previous_motion: false`. That trades one fault for 
 | brakes to a stop | 2 s | 120 cm | 17 cm |
 | stands still, as before and after the gap | 60 s | 105 cm | 0.3 cm |
 
-With `start_from_previous_motion: false`, `keyframe_distance` has to be half of `xy_bound` at most, as the section [Odometry mode only](#odometry-mode-only) says. With the shipped 0.50 m and no start from a motion, the reported pose stayed at 0.20 m while the sensor drove on, without a warning (measured).
+With `start_from_previous_motion: false`, `keyframe_distance` has to be half of `xy_bound` at most, as the section [Odometry mode only](#odometry-mode-only) says. With the shipped 0.50 m and no start from a motion, the reported pose stayed at 0.20 m while the sensor drove on. The node warned that the pose lay on the bound (measured).
 
 ### The start from the wheel odometry
 
@@ -545,13 +544,13 @@ With `start_from_wheel_odometry`, the wheels can put the start of a match outsid
 
 The motion that the sensor made in the gap is lost when it is more than the bounds allow. This was measured on the odometry class of the library, without the node. The sensor went 11 m into the next room without a scan. The class was then told to forget the previous motion, which is what the `start` service of the node does after a `stop`. Every one of the 300 scans after that got a pose, but the pose did not hold the 11 m (measured).
 
-A smaller jump of the wheel odometry, which leaves the start inside the area that the keyframe saw, gives a match near a wrong start without a warning (read from the code). `max_speed` and `max_turn_rate` refuse a jump that is faster than the sensor can move.
+A smaller jump of the wheel odometry leaves the start inside the area that the keyframe saw. The match then begins at a wrong start. In simulated drives, jumps of 0.10 m and 0.18 m did no harm. Jumps of 0.25, 0.35 and 0.50 m gave one or two wrong poses, and the poses after them were right again. A jump of 1.00 m left an error of 0.80 m. The node warned at each jump of 0.25 m or more, because the result lay on the bound (all measured). `max_speed` and `max_turn_rate` refuse a jump that is faster than the sensor can move.
 
 ### Stamps that jump back
 
 When a scan has a stamp that is not later than that of the last scan with a pose, the node does not know the time between the two. The match of that scan uses no previous motion, no wheel odometry and no speed limit. With either of the two starts from a motion switched on, it starts at the last pose. The velocity on `lo_topic` is 0. The scans after it are timed from it. After a jump of 100 s, every scan got a pose with the shipped odometry file, also with a `max_speed` of 2 (measured).
 
-A recording that is played in a loop also puts the sensor back to where the recording began. The first match after the jump cannot reach that place when it lies beyond the bounds, and the node does not warn that the pose is wrong. In a loop whose beginning lay 1.1 m from its end, the accumulated pose was still 0.20 m off after twelve more scans (measured). Launch the node again for each round of a recording.
+A recording that is played in a loop also puts the sensor back to where the recording began. The first match after the jump cannot reach that place when it lies beyond the bounds. In a loop whose beginning lay 1.1 m from its end, the node warned that the pose lay on the bound. The accumulated pose was still 0.20 m off after twelve more scans (measured). Launch the node again for each round of a recording.
 
 ### A sensor that does not see a whole turn
 
@@ -581,7 +580,7 @@ The lock is inside the library and covers only the calls that the library makes.
 
 ## Coming from fsm_localisation
 
-This section compares the package with version 1.1.0 of `fsm_localisation`. Version 1.0.0 lacks the keyframes, both starts from a motion, `odom_frame_id` and the speed limits, and always matches a scan against the one before it. What the section says about these settings holds for 1.1.0 only.
+This section compares the package with version 1.1.0 of `fsm_localisation`. Version 1.0.0 lacks the keyframes, both starts from a motion, `odom_frame_id` and the speed limits, and always matches a scan against the one before it. Its odometry mode also publishes its transform for `base_laser_link` by default, and names that frame in the messages on `lo_topic`. Here the transform is for a frame of the node's own, and the messages name the frame of the scan. What the section says about these settings holds for 1.1.0 only.
 
 The node of this package takes the place of the node of [`fsm_localisation`](https://github.com/fourier-scan-matcher/fsm-localisation). The topics, the message types, the services, the transforms and the launch arguments are the same, with `chord_localisation` in every name where the other package has `fsm_localisation`. To swap one node for the other, use the parameter files of this package and carry your own topics and frames over.
 
@@ -597,7 +596,7 @@ The parameters, the inputs and the outputs of the table have the same name in bo
 | --- | --- | --- |
 | Covariance on `lo_topic` | It is all zeros. | It is the covariance of the match, or the squares of the bounds when the match has none. |
 | Covariance of a corrected pose | It is always that of the incoming estimate. | `covariance_source` chooses. The default is that of the incoming estimate. |
-| `xy_bound` and `t_bound` | They bound the random poses from which a match recovers. | They bound every result around the start of its match. The default of `t_bound` is 0.786 and not pi/4. |
+| `xy_bound` and `t_bound` | They bound the random poses from which a match recovers. | They bound every result around the start of its match, and the node warns of a result on a bound. The default of `t_bound` is 0.786 and not pi/4. |
 | `max_recoveries` | A correction that uses up its recoveries is refused. | Restarts happen only with `range_noise`. The best result is published when all of them fail, with a warning. |
 | `rng_seed` | It seeds one generator for each thread. | It seeds one generator for the node, which is used only with `range_noise`. |
 | `size_scan` above 0 | A scan with fewer rays is refused. | A scan with fewer rays is laid out at that number, with the rest missing. A value below 130 or above 300000 is refused at start. |
@@ -605,8 +604,6 @@ The parameters, the inputs and the outputs of the table have the same name in bo
 | Ranges outside `range_min` to `range_max` | They are not checked against these two limits. | They count as missing. |
 | A narrower scan in odometry mode | Its rays are spread over a whole turn. | Each ray keeps its own angle, and the rest is missing. |
 | Unknown cells of the map | They stop a ray as a wall does. | A ray that meets one takes no part in the match. |
-| Velocity on `lo_topic` after a refused scan | It is too large, because the time counts from the refused scan. | It is right, because the time counts from the last scan that got a pose. |
-| Stamps that jump back | With a speed limit or the start from the previous motion, every scan can be refused until the stamps pass the old one. | The next scan is matched without the time, the previous motion and the speed limits, and the scans after it are timed from it. |
 | `stop` | It answers at once, and the result of a running match can still follow. | It waits for the running match, and nothing follows. |
 | Shipped odometry file | Every scan is a keyframe, and a match starts at the keyframe. | A keyframe comes every 0.50 m or 5 degrees, and a match starts from the previous motion. |
 

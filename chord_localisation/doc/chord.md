@@ -125,7 +125,7 @@ Single missing rays here and there need more care, because the holes in the rang
 
 The result stays within 0.2 m of the initial estimate along x and along y, and within 0.786 rad (45 degrees) of its heading. A step that would leave these bounds ends on them. The bounds keep a match from running away.
 
-They also mean that CHORD cannot repair a worse initial estimate, and that nothing in the pose says so. When the initial estimate of the example is 0.5 m off along x, the result is 0.30 m off (measured). A pose that lies on a bound is a warning that a caller can check.
+They also mean that CHORD cannot repair a worse initial estimate. When the initial estimate of the example is 0.5 m off along x, the result lies on the bound and is 0.30 m off (measured). A result on a bound is therefore a sign that something may be wrong. The library does not check for it, and a caller can. The node makes this check and logs a warning. The sign is not a proof in either direction. A match whose true pose is out of reach can also end at a wrong pose within the bounds. With a wrong map or much noise, a result can lie on a bound although the true pose is within reach. [The maintenance page](chord_maintenance.md#results-on-the-bounds) gives the figures.
 
 ### The covariance
 
@@ -208,7 +208,7 @@ The odometry also handles these cases:
 - A scan whose end-points do not go around the sensor never becomes a keyframe.
 - A match that moves faster than the limits is refused, when the caller sets such limits.
 
-The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. It was run on 216 simulated drives. At a range noise of 0.01, 0.03 and 0.10 m, 1, 9 and 16 of them ended more than 1 m off (measured). A lost drive gives no warning. The README lists [the limits of each start](../../README.md#limits), and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
+The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. It was run on 216 simulated drives. At a range noise of 0.01, 0.03 and 0.10 m, 1, 9 and 16 of them ended more than 1 m off (measured). Every scan of these drives got a pose. Only 5 of the 26 lost drives had a result on a bound, which is the one sign that the node warns of (measured). The README lists [the limits of each start](../../README.md#limits), and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
 
 ## How accurate it is
 
@@ -264,7 +264,7 @@ All of these scans are simulated. This page makes no statement about the accurac
 ## What CHORD does not do
 
 - It does not search a map. It only looks within the bounds around the initial estimate, so it does not find a robot that is lost.
-- It does not say that a result is wrong. A result on the bounds, or in a wrong place, comes back like any other. The acceptance test finds some of these results, and only when the caller gives the noise.
+- It does not say that a result is wrong. The library returns a result on the bounds, or in a wrong place, like any other. The node warns of a result on the bounds. The acceptance test finds some of these results, and only when the caller gives the noise.
 - It does not spread the rays of a narrower scanner over a whole turn. The caller has to lay the rays out by their angles and mark the others as missing. The library has a function for this, `layOutScan`, and the node uses it.
 - It does not match against an earlier scan that misses about half a turn or more in one block. The ring of such a scan does not go around the scanner, and a match against it has no result.
 - It does not work on scans without noise when the scanner moves along long parallel walls. More than half of the ranges then do not change at all. Their median difference is zero, so the limit is zero too, and each range that did change counts as wrong. In 400 such matches the pose stayed at the start each time. With a noise of 10 mm none of 4000 matches did so (measured in simulated rooms). Only a simulator gives such scans.

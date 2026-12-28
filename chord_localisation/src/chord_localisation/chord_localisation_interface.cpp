@@ -73,6 +73,12 @@ constexpr double milliseconds_per_second = 1000.0;
 /** @brief The least squared length of a quaternion that gives a rotation. */
 constexpr double least_squared_norm = 1e-9;
 
+/** @brief How far rounding may move a result off the bound that it was put on,
+ * in metres or in radians. The matcher puts a coordinate on the bound itself,
+ * so nothing but rounding lies between the two. For coordinates of up to
+ * 1000 km that is less than this. */
+constexpr double rounding_at_bound = 1e-9;
+
 /** @brief The size of the covariance of a pose in a message, and the rows of it
  * that hold x, y and yaw. */
 constexpr std::size_t covariance_size = 6;
@@ -123,6 +129,45 @@ Eigen::Matrix3d covarianceOfBounds(const Parameters& settings)
   const Eigen::Vector3d bounds(settings.bound_xy_m, settings.bound_xy_m,
     settings.bound_heading_rad);
   return bounds.cwiseAbs2().asDiagonal();
+}
+
+/** @brief Returns whether a result lies on a bound, from its distance to the
+ * start of its match. A bound of 0 is there to hold the result at the start, so
+ * no result counts as lying on it. */
+bool isOnBound(double distance, double bound)
+{
+  return bound > 0.0 && distance >= bound - rounding_at_bound;
+}
+
+/**
+ * @brief Returns what there is to say about a result that lies on the bounds
+ * around the start of its match, or an empty string when it lies within them.
+ *
+ * @details The matcher cuts every step at the bounds, so a result lies on one
+ * when a step led beyond it. That happens when the true pose is out of reach.
+ * It also happens when the true pose is within reach, and noise or an error of
+ * the map moves the pose that fits best beyond the bound. A match whose true
+ * pose is out of reach can also stop at a wrong pose within the bounds. So a
+ * remark says that the pose may be wrong, and no remark does not say that it is
+ * right.
+ */
+std::string boundRemarkOf(const Pose& start, const Pose& result,
+  const Parameters& settings)
+{
+  const double shift_m = std::max(std::abs(result.x - start.x),
+    std::abs(result.y - start.y));
+  const double turn_rad = std::abs(wrapAngle(result.heading - start.heading));
+  const bool is_shifted_most = isOnBound(shift_m, settings.bound_xy_m);
+  const bool is_turned_most = isOnBound(turn_rad, settings.bound_heading_rad);
+  if (!is_shifted_most && !is_turned_most)
+  {
+    return {};
+  }
+  return std::format("lies on the bound around the start of its match ({}{}{}),"
+    " so the match was cut there and the pose may be wrong",
+    is_shifted_most ? "xy_bound" : "",
+    is_shifted_most && is_turned_most ? ", " : "",
+    is_turned_most ? "t_bound" : "");
 }
 
 /** @brief Returns the covariance of a pose along axes that are turned by an
@@ -413,7 +458,6 @@ Interface::Interface(const rclcpp::NodeOptions& options)
     static_cast<std::mt19937_64::result_type>(seed));
 
   global_frame_id_ = get_parameter("global_frame_id").as_string();
-  base_frame_id_ = get_parameter("base_frame_id").as_string();
 
   scan_subscription_ = create_subscription<sensor_msgs::msg::LaserScan>(
     readTopic("scan_topic"), readScanQos(),
@@ -643,6 +687,9 @@ Interface::Correction Interface::correctFrom(
       milliseconds_per_second * interval, ray_count);
   }
   warnOfRestarts(*matched);
+  const std::string bound_remark =
+    boundRemarkOf(initial, matched->pose, estimate_settings_);
+  warnOfBound(bound_remark);
 
   const Pose corrected_base =
     compose(matched->pose, inverseOf(scan_on_robot));
@@ -663,9 +710,16 @@ Interface::Correction Interface::correctFrom(
   {
     publishMapScan(*scan, sensor_scan, corrected_sensor, *map, stamp);
   }
-  return {true, failsAcceptance(*matched) ?
-    std::format("corrected, but the published pose fails the acceptance test "
-      "after {} restarts", matched->restarts) : "corrected"};
+
+  const std::string test_remark = failsAcceptance(*matched) ? std::format(
+    "fails the acceptance test after {} restarts", matched->restarts) : "";
+  if (test_remark.empty() && bound_remark.empty())
+  {
+    return {true, "corrected"};
+  }
+  return {true, "corrected, but the published pose " + test_remark +
+    (test_remark.empty() || bound_remark.empty() ? "" : " and ") +
+    bound_remark};
 }
 
 /** @details The defaults of the settings of the estimate and of the odometry
@@ -699,7 +753,10 @@ void Interface::declareParameters()
   declare("pose_estimate_topic", name + "/pose_estimate",
     "Where the accumulated or the corrected pose is published.");
   declare("global_frame_id", "map", "The global frame.");
-  declare("base_frame_id", "base_laser_link", "The frame of the sensor.");
+  declare("base_frame_id", name + "/sensor",
+    "Odometry mode. The frame that the node places in lo_frame_id. It names "
+    "only the child of that transform. The messages on lo_topic name the frame "
+    "of the scan.");
   declare("scan_qos_reliability", "reliable",
     "reliable or best_effort, for the subscription to the scans.");
   declare("scan_qos_depth", 1,
@@ -954,12 +1011,13 @@ void Interface::publishMapScan(const sensor_msgs::msg::LaserScan& real_scan,
 }
 
 void Interface::publishOdometry(const MatchResult& result,
-  const rclcpp::Time& stamp, double interval)
+  const std::string& sensor_frame_id, const rclcpp::Time& stamp,
+  double interval)
 {
   nav_msgs::msg::Odometry message;
   message.header.stamp = stamp;
   message.header.frame_id = lo_frame_id_;
-  message.child_frame_id = base_frame_id_;
+  message.child_frame_id = sensor_frame_id;
 
   message.pose.pose = retypePose(result.increment);
   message.pose.covariance = retypeCovariance(result.covariance);
@@ -1316,6 +1374,8 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
       milliseconds_per_second * scan_interval, ray_count);
   }
   warnOfRestarts(*last_match_);
+  warnOfBound(
+    boundRemarkOf(last_start_, last_match_->pose, estimate_settings_));
   if (odometry_->leftWheelsOut())
   {
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
@@ -1341,7 +1401,7 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
   accepted_stamp_ = stamp;
 
   publishTransform(result, stamp);
-  publishOdometry(result, stamp, interval);
+  publishOdometry(result, scan->header.frame_id, stamp, interval);
   publishPose(result, stamp);
   publishPath(result, stamp);
 }
@@ -1542,6 +1602,7 @@ void Interface::setUpOdometry()
       const std::vector<Keyframe>& keyframes, const Pose& start)
     {
       const Keyframe& keyframe = keyframes.front();
+      last_start_ = start;
       last_match_ = match(scan, scanToReference(keyframe.scan, keyframe.pose,
         estimate_settings_), start);
       return last_match_ ? std::optional<Pose>(last_match_->pose) :
@@ -1549,6 +1610,7 @@ void Interface::setUpOdometry()
     },
     goesAroundSensor);
 
+  base_frame_id_ = get_parameter("base_frame_id").as_string();
   lo_frame_id_ = get_parameter("lo_frame_id").as_string();
   initial_pose_topic_ = readTopic("initial_pose_topic");
 
@@ -1626,6 +1688,15 @@ void Interface::stop(
 
   response->success = true;
   response->message = std::string(nameOfMode(mode_)) + " stopped";
+}
+
+void Interface::warnOfBound(const std::string& remark)
+{
+  if (!remark.empty())
+  {
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
+      "The published pose %s", remark.c_str());
+  }
 }
 
 void Interface::warnOfNoPose(const NoPose reason)

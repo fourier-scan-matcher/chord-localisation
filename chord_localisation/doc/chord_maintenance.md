@@ -409,6 +409,39 @@ The test exists only for a caller who gives the noise of a range difference. It 
 - The restarts are compared by the least spread, and not by the cost that chooses the pose within one attempt.
 - The mean of the test is not cut to a limit. With 360 rays, a range noise of 0.03 m and a right map, the threshold is 0.121 m. Let 5 % of the rays meet things that the map lacks, and be 3 m too short. They alone raise the mean by 0.15 m (derived). Such a match uses up its restarts.
 
+## Results on the bounds
+
+The matcher cuts each step at the bounds around the start of the match. When the pose that fits best lies beyond a bound, the result therefore mostly ends on it.
+
+The node compares each result with the start of its match, and warns when the two are a bound apart along x, along y or in heading. The matcher puts a coordinate on the bound itself, so only rounding lies between the two. The node allows 1e-9 for it, in metres or radians. A bound of 0 is there to hold the result at the start, so no result counts as lying on it. The library does not make this check.
+
+The first measurement asks how often a match ends on the bound when the true pose is out of reach. It has 80000 matches in the example room, a room with a partition, a room of 8 by 5 m and a hall of 30 by 4 m. Half of them ran against a right map and half against an earlier scan, at a range noise of 1 cm. The start is off along x or along y (measured).
+
+| Start off by | Results on the bound | Lowest share of a room |
+| --- | --- | --- |
+| 0.10 and 0.18 m | 0 of 32000 | 0 |
+| 0.25 m | 16000 of 16000 | 100 % |
+| 0.35 m | 93 % of 16000 | 78.5 %, in the hall |
+| 0.50 m | 92 % of 16000 | 75.3 %, in the hall |
+
+All other results with the start 0.35 m or 0.50 m off were more than 3 cm off and lay within the bounds. Nothing tells them from a good result. The heading bound was not measured in this way.
+
+The second measurement asks the opposite, which is how often a result lies on a bound although the true pose is within reach. It uses the matches of the accuracy tables, whose start is never farther off than the bounds. Each row has about 10000 matches (measured).
+
+| Matched against | Range noise | Results on a bound | Their position error, median |
+| --- | --- | --- | --- |
+| a right map | 0.03 m | 0.9 % | 0.3 cm |
+| a right map | 0.20 m | 6.6 % | 1.7 cm |
+| a wrong map | 0.03 m | 12.6 % | 3.7 cm |
+| a wrong map | 0.20 m | 15.1 % | 4.0 cm |
+| a scan | 0.03 m | 1.9 % | 0.5 cm |
+| a scan | 0.10 m | 5.6 % | 2.0 cm |
+| a scan | 0.20 m | 8.7 % | 4.2 cm |
+
+With a right map and a range noise of 0.03 m, the start of each result on `bound_xy_m` was at least 0.18 m off. The true pose lay close to the bound, and the noise put the result on it. With a wrong map it is different. Of the 1242 results on `bound_xy_m` at 0.03 m, 273 had a start less than 0.15 m off. The wrong map had moved the best fit to the bound or beyond it.
+
+So a result on a bound is a reason to doubt the pose. It does not prove that the true pose lies beyond the bound, and a result within the bounds proves nothing.
+
 ## The keyframe odometry
 
 The class `Odometry` holds the rules that turn single matches into a path. It takes any matcher, so its tests run without the estimator.
@@ -423,7 +456,7 @@ The class `Odometry` holds the rules that turn single matches into a path. It ta
 
 When each match begins at the keyframe, a scan has to lie within the bounds around the keyframe. So a match can follow a step between two scans only up to `bound_xy_m` less the distance already gone from the keyframe. In the worst case that is `bound_xy_m` less the keyframe distance. When the sensor keeps an even step, the keyframe distance can be half of the bound at most. A shorter step than the keyframe distance then never leads farther than twice that distance, and a longer step makes each scan a keyframe (all derived).
 
-A result within the bounds of a wrong start looks like any other result. After a gap in which the sensor slowed down, the continued motion starts too far on. The match then ends on the bounds or in a wrong place, and the error stays in the path. A speed limit does not catch this, because the wrong step is no faster than the drive before the gap. [The README](../../README.md#the-start-from-the-previous-motion) gives measured examples. The start lies too far on by the change of the speed times the gap. For example, when a sensor stops from 1 m/s at the beginning of a gap of 0.3 s, the start is 0.3 m too far on. That is beyond the bound of 0.2 m (derived).
+A result within the bounds of a wrong start looks like any other result. After a gap in which the sensor slowed down, the continued motion starts too far on. The match then ends on the bounds or in a wrong place, and the error stays in the path. The node warns of a result on the bounds, and the library leaves that check to its caller. A speed limit does not catch this, because the wrong step is no faster than the drive before the gap. [The README](../../README.md#the-start-from-the-previous-motion) gives measured examples. The start lies too far on by the change of the speed times the gap. For example, when a sensor stops from 1 m/s at the beginning of a gap of 0.3 s, the start is 0.3 m too far on. That is beyond the bound of 0.2 m (derived).
 
 ### Why the shipped file starts from the previous motion
 
@@ -440,7 +473,7 @@ Each cell of the table holds three figures, for a range noise of 0.01, 0.03 and 
 | Keyframe, 0.15 m | 42, 36 and 40 | 2, 2 and 15 | 1.7 and 64.7 cm, 4.4 and 51.9 cm, 15.1 and 59.9 cm |
 | Previous motion, 0.10 m | 1, 10 and 30 | 0, 2 and 19 | 0.9 and 3.3 cm, 2.8 and 9.8 cm, 16.4 and 43.9 cm |
 
-Every scan after the first one got a pose with each setting, so none of these losses gives a warning. No run of wrong steps went on to the end of a drive. The longest one had 13 steps.
+Every scan after the first one got a pose with each setting. A result on the bounds, of which the node warns, does not tell the lost drives apart. With the shipped setting, 5 of the 26 lost drives had one, and so had 27 of the 622 others. With the start at the keyframe every 0.10 m it was 20 of 26 lost drives and 270 of 622 others. With 0.15 m it was all 118 lost drives and 417 of 530 others. No run of wrong steps went on to the end of a drive. The longest one had 13 steps.
 
 The shipped setting has the least position error of the four at each noise. The fourth row has the same start with a keyframe every 0.10 m, and its errors are about twice as large. So the longer keyframe distance is worth having, and it needs a start from a motion.
 
@@ -502,7 +535,7 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 - A match with one to three measured rays returns a pose, although so few rays cannot fix it. Such a result has no covariance.
 - Turning on the spot in small rooms: each match turns a little too far, and the errors add up over many turns. The comparison of the starts gives the figures.
 - Without noise and along parallel walls, a match returns the pose at which its stages began.
-- A result that lies on the bounds is not marked as such.
+- The library does not mark a result that lies on the bounds. The node does, and the part on [results on the bounds](#results-on-the-bounds) says what its warning is worth.
 
 ## The settings
 
@@ -617,9 +650,11 @@ A change of the method moves the result of many matches. The stored poses then h
 The launch tests start the node and drive it through its topics and services. They check what the README says about it:
 
 - They check which settings the node refuses. The node has to name the setting and exit with code 1.
-- They check the topics, the services and the frames of each mode, and the two modes side by side.
+- They check the topics, the services and the frames of each mode, and the two modes side by side. The messages on `lo_topic` have to name the frame of the scan, and the transform the frame of the node's own.
 - They run the odometry on simulated drives with known poses. Some drives begin with a scan of a third of a turn, or have wheel odometry that begins anew elsewhere.
 - They correct a displaced estimate, also with a sensor that is turned, moved or mounted upside down on the robot.
+- They run both modes and the start from the wheel odometry on one robot, whose transform tree places the sensor. The odometry may not cut the sensor off from the robot.
+- They move the sensor, or displace the estimate, by a little more than a bound. The node has to warn and to name the bound, in both modes. After a step within the bound no warning may come.
 - They check the covariance of each mode, and the squares of the bounds when a match has none.
 - They run matches with `range_noise` and without it.
 

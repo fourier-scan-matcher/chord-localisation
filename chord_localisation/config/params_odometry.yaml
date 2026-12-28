@@ -13,10 +13,6 @@
 #   ros2 launch chord_localisation chord_localisation.launch.xml \
 #     node_name:=chord_localisation_odometry
 #
-# and give this node a base_frame_id that is not a frame of the robot's tree.
-# It publishes base_frame_id under lo_frame_id, and a frame has one parent
-# only, so the correcting node could no longer find the sensor on the robot.
-#
 # The key below is the wildcard rather than a node name, so this file applies
 # whatever the node is called and renaming the node cannot silently drop every
 # setting in it.
@@ -58,14 +54,22 @@
     # --------------------------------------------------------------------------
     # Frames
     # --------------------------------------------------------------------------
-    # The node publishes the transform between consecutive laser frames, from
-    # base_frame_id to lo_frame_id, and the current pose estimate with respect
-    # to global_frame_id. Frame names carry no leading slash; tf2 rejects one.
-    # When base_frame_id is also a frame of the robot's own tree, this
-    # transform gives it a second parent. Choose a name of its own then.
+    # The accumulated pose and the path are given in global_frame_id. Frame
+    # names carry no leading slash; tf2 rejects one.
     global_frame_id: "map"
-    base_frame_id:   "base_laser_link"
     lo_frame_id:     "lo"
+
+    # The frame that this node places in lo_frame_id. Its transform there is the
+    # motion of the sensor between the last two scans. It is a frame of the
+    # node's own, because a frame has one parent only: with the frame of the
+    # sensor itself here, this transform would cut the sensor off from the
+    # robot. Set it to that frame only when nothing else places the sensor.
+    #
+    # This setting names only the child of that transform. The messages on
+    # lo_topic name the scan's own frame as their child_frame_id, so whoever
+    # reads them can carry the velocity to the robot through the robot's tree.
+    # The step and the velocity are given along the axes of the sensor.
+    base_frame_id:   "chord_localisation/sensor"
 
     # --------------------------------------------------------------------------
     # Matcher
@@ -92,8 +96,12 @@
 
     # The bounds of the estimate around its start, along x and y in metres and
     # in heading in radians. The result of a match never leaves them, so the
-    # true pose has to lie within them too. The settings under Keyframes say
-    # where a match starts.
+    # true pose has to lie within them too. When a result lies on a bound, the
+    # match was cut there and the pose may be wrong. The step is published all
+    # the same, and the node warns. No warning is no proof of a right pose,
+    # because a match whose true pose is out of reach can also end at a wrong
+    # pose within the bounds. The settings under Keyframes say where a match
+    # starts.
     xy_bound: 0.2
     t_bound:  0.786
 
@@ -202,8 +210,8 @@
     # did not go. When that is more than xy_bound, the match cannot reach the
     # right pose, and the error stays in every later pose. Where scans can go
     # missing for long, start from the wheel odometry, which knows what the
-    # sensor did meanwhile. The comment on start_from_wheel_odometry says what
-    # that start needs and where it ends. Set max_speed and max_turn_rate too.
+    # sensor did meanwhile. The comment on start_from_wheel_odometry says where
+    # that start ends. Set max_speed and max_turn_rate too.
     # They refuse a match that ran away, but not one that only continued a
     # motion which the sensor could have made. The motion is not continued
     # after the node was stopped and started again.
@@ -217,10 +225,8 @@
     # once every 10 s. While the tree holds no route between the two frames
     # at its newest time, such as for a misspelt frame name, a tree without the
     # sensor's mounting or a wheel odometry that has not started yet, a scan
-    # does not wait. Off, the odometry uses no wheel odometry at all.
-    #
-    # It needs a base_frame_id of this node that is not a frame of the robot's
-    # tree, or the node loses the sensor in odom_frame_id after its first step.
+    # does not wait. The sensor is looked up by the frame that the scan names.
+    # Off, the odometry uses no wheel odometry at all.
     #
     # Its limit is a start outside the area that the keyframe saw, for example
     # after a long gap that ends in another room, or when the wheel odometry

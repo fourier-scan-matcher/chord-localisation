@@ -50,6 +50,7 @@ from chord_localisation_test_support import (
     NODE_NAME,
     NodeCase,
     noisy,
+    OWN_FRAME,
     pose_of,
     relative,
     room_scan,
@@ -191,20 +192,31 @@ class TestNodeBehaviour(NodeCase):
         self.assertEqual((stamp.sec, stamp.nanosec), SECOND_STAMP)
 
     def test_frames_are_as_configured_and_carry_no_leading_slash(self):
-        """Name the default frames in the step, the pose and the transform."""
+        """
+        Name the frames of the step, the pose and the transform.
+
+        The step names the frame of its scan, which no setting holds, so that
+        whoever reads it finds the laser in the tree of the robot. The
+        transform names the frame of the node's own, because the frame of the
+        laser already has a parent in that tree.
+        """
+        scan_frame = 'front_laser_link'
         self.harness.call('start')
         self.harness.clear()
-        self.drive([(3.0, 2.5, 0.0), (3.02, 2.5, 0.0)],
-                   [FIRST_STAMP, SECOND_STAMP])
+        for stamp, x in ((FIRST_STAMP, 3.0), (SECOND_STAMP, 3.02)):
+            scan = build_scan(stamp, (x, 2.5, 0.0))
+            scan.header.frame_id = scan_frame
+            self.harness.publish(scan)
+            self.harness.spin()
 
         odometry = self.harness.odometry[-1]
         self.assertEqual(odometry.header.frame_id, 'lo')
-        self.assertEqual(odometry.child_frame_id, 'base_laser_link')
+        self.assertEqual(odometry.child_frame_id, scan_frame)
         self.assertEqual(self.harness.poses[-1].header.frame_id, 'map')
 
         transform = self.harness.transforms[-1].transforms[0]
         self.assertEqual(transform.header.frame_id, 'lo')
-        self.assertEqual(transform.child_frame_id, 'base_laser_link')
+        self.assertEqual(transform.child_frame_id, OWN_FRAME)
 
         for name in (odometry.header.frame_id, odometry.child_frame_id,
                      self.harness.poses[-1].header.frame_id):
@@ -305,7 +317,7 @@ class TestNodeBehaviour(NodeCase):
         expected = {
             'scan_topic': '/base_scan',
             'global_frame_id': 'map',
-            'base_frame_id': 'base_laser_link',
+            'base_frame_id': OWN_FRAME,
             'lo_frame_id': 'lo',
             'scan_qos_reliability': 'reliable',
             'scan_qos_depth': 1,

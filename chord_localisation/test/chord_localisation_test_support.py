@@ -55,6 +55,11 @@ from tf2_msgs.msg import TFMessage
 
 NODE_NAME = 'chord_localisation'
 SENSOR_FRAME = 'base_laser_link'
+OWN_FRAME = NODE_NAME + '/sensor'
+
+ON_THE_BOUND = 'lies on the bound around the start of its match'
+CUT_AT_THE_BOUND = (ON_THE_BOUND + ' (%s), so the match was cut there and the '
+                    'pose may be wrong')
 
 UPSIDE_DOWN_SENSOR_FRAME = 'upside_down_laser_link'
 UPSIDE_DOWN = math.pi

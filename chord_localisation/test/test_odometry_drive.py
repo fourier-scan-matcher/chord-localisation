@@ -38,12 +38,14 @@ import unittest
 from chord_localisation_test_support import (
     build_scan,
     compose,
+    CUT_AT_THE_BOUND,
     Harness,
     interface_node,
     LEAST_RAYS,
     NODE_NAME,
     NodeCase,
     noisy,
+    ON_THE_BOUND,
     planar_transform,
     pose_of,
     relative,
@@ -73,12 +75,13 @@ LIMITED_NODE = 'chord_localisation_limited'
 NARROW_NODE = 'chord_localisation_narrow'
 PAUSED_NODE = 'chord_localisation_paused'
 BEST_EFFORT_NODE = 'chord_localisation_best_effort'
+BOUNDED_NODE = 'chord_localisation_bounded'
+FIXED_NODE = 'chord_localisation_fixed'
 WHEEL_NODE = 'chord_localisation_wheel'
 JUMPING_WHEEL_NODE = 'chord_localisation_jumping_wheel'
 UPSIDE_DOWN_WHEEL_NODE = 'chord_localisation_upside_down_wheel'
 
 ODOM_FRAME = 'odom'
-MEASURED_FRAME = 'measured_laser_link'
 JUMPING_FRAME = 'jumping_laser_link'
 WHEEL_JUMP = 20.0
 
@@ -118,14 +121,15 @@ def generate_test_description():
                                      't_bound': SMALL_TURN}, NARROW_NODE),
         PAUSED_NODE: interface_node({'mode': 'odometry', **SHIPPED_START},
                                     PAUSED_NODE),
+        BOUNDED_NODE: interface_node({'mode': 'odometry'}, BOUNDED_NODE),
+        FIXED_NODE: interface_node({'mode': 'odometry', 'xy_bound': 0.0},
+                                   FIXED_NODE),
         BEST_EFFORT_NODE: interface_node(
             {'mode': 'odometry', 'scan_qos_reliability': 'best_effort'},
             BEST_EFFORT_NODE),
         **{name: interface_node({'mode': 'odometry',
                                  'start_from_wheel_odometry': True,
-                                 'odom_frame_id': ODOM_FRAME,
-                                 'base_frame_id': MEASURED_FRAME},
-                                name)
+                                 'odom_frame_id': ODOM_FRAME}, name)
            for name in (WHEEL_NODE, JUMPING_WHEEL_NODE,
                         UPSIDE_DOWN_WHEEL_NODE)},
     }
@@ -166,6 +170,12 @@ class OdometryCase(NodeCase):
         cls.harness.call('stop')
         cls.harness.destroy_node()
         super().tearDownClass()
+
+    def assert_silent(self, proc_output, text, process):
+        """Require that a node does not write a text within a second."""
+        with self.assertRaises(AssertionError):
+            proc_output.assertWaitFor(text, process=process, timeout=1,
+                                      stream='stderr')
 
 
 class TestShippedDrive(OdometryCase):
@@ -380,6 +390,63 @@ class TestPausedDrive(OdometryCase):
                          STEP_TOLERANCE, TURN_TOLERANCE)
 
 
+class TestResultOnTheBound(OdometryCase):
+
+    node_name = BOUNDED_NODE
+
+    def test_a_step_beyond_the_bound_gives_a_warning(
+            self, proc_output, chord_localisation_bounded):
+        """
+        Warn when a step ends on xy_bound, and not when it ends within it.
+
+        The bound is 0.2 m, and each match of this node starts at the scan
+        before. The laser moves 0.15 m and then 0.25 m.
+        """
+        bound, within, beyond = 0.20, 0.15, 0.25
+
+        self.harness.publish(build_scan(stamp_of(0), REST))
+        self.harness.spin()
+        near = compose(REST, (within, 0.0, 0.0))
+        self.assertIsNotNone(
+            self.harness.step_after(build_scan(stamp_of(1), near)))
+        self.assert_silent(proc_output, ON_THE_BOUND,
+                           chord_localisation_bounded)
+
+        message = self.harness.step_after(
+            build_scan(stamp_of(2), compose(near, (beyond, 0.0, 0.0))))
+        self.assertIsNotNone(message, 'the long step led to no odometry')
+        self.assertAlmostEqual(message.pose.pose.position.x, bound,
+                               delta=STEP_TOLERANCE)
+        proc_output.assertWaitFor(CUT_AT_THE_BOUND % 'xy_bound',
+                                  process=chord_localisation_bounded,
+                                  timeout=10, stream='stderr')
+
+
+class TestPositionHeldAtTheStart(OdometryCase):
+
+    node_name = FIXED_NODE
+
+    def test_a_bound_of_zero_gives_no_warning(
+            self, proc_output, chord_localisation_fixed):
+        """
+        Measure a turn on the spot with a position that may not move.
+
+        Every result lies on a bound of 0, so it says nothing about the pose.
+        """
+        turn = 0.1
+
+        self.harness.publish(build_scan(stamp_of(0), REST))
+        self.harness.spin()
+        message = self.harness.step_after(
+            build_scan(stamp_of(1), compose(REST, (0.0, 0.0, turn))))
+
+        self.assertIsNotNone(message, 'the turn led to no odometry')
+        self.assert_pose(pose_of(message.pose.pose), (0.0, 0.0, turn),
+                         ROUNDING, TURN_TOLERANCE)
+        self.assert_silent(proc_output, ON_THE_BOUND,
+                           chord_localisation_fixed)
+
+
 class TestBestEffortScans(OdometryCase):
 
     node_name = BEST_EFFORT_NODE
@@ -402,10 +469,9 @@ class WheelStartCase(OdometryCase):
     """
     One step of 0.35 m and 0.25 m, too long to be reached from the last pose.
 
-    The transform tree holds the pose of the laser at each scan's stamp. The
-    node publishes its own transform for another frame, so that the laser has
-    one parent. Every node hears the whole tree, so each mounting of the laser
-    has a frame of its own.
+    The transform tree holds the pose of the laser at each scan's stamp. Every
+    node hears the whole tree, so each mounting of the laser has a frame of its
+    own.
     """
 
     sensor_frame = SENSOR_FRAME
@@ -465,8 +531,10 @@ class TestWheelsThatJump(WheelStartCase):
         """
         Match the scan at the jump from the last pose, and warn.
 
-        The wheels put that scan outside the room. The next step is again too
-        long to be reached without them.
+        The wheels put that scan outside the room. Its result lies far from
+        where they put it, but well within the bounds around the last pose, so
+        the warning about the bounds must not come. The next step is again too
+        long to be reached without the wheels.
         """
         near = compose(REST, (STEP, 0.0, 0.0))
         self.send(0, REST)
@@ -478,6 +546,8 @@ class TestWheelsThatJump(WheelStartCase):
         proc_output.assertWaitFor('matched from the last pose instead',
                                   process=chord_localisation_jumping_wheel,
                                   timeout=10, stream='stderr')
+        self.assert_silent(proc_output, ON_THE_BOUND,
+                           chord_localisation_jumping_wheel)
 
         message = self.send(2, compose(near, self.step), WHEEL_JUMP)
         self.assertIsNotNone(message, 'no odometry came after the jump')

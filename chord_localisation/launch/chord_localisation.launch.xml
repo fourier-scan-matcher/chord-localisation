@@ -11,8 +11,7 @@
     Two nodes may not share a name, which is what node_name is for. The two
     parameter files carry different topic names for the same reason: run both
     from one file's topics and they publish different message types on one
-    topic. The odometry node also needs a base_frame_id that is not a frame of
-    the robot's tree, because it publishes that frame under its odometry frame.
+    topic.
   -->
   <let name="pkg_name"  value="chord_localisation"/>
   <arg name="namespace" default="/"/>

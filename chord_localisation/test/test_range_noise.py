@@ -28,10 +28,6 @@ here carry.
 The other nodes are told a noise far below the one the scans carry, so that no
 match can pass its test. Every match then starts again as often as it may, and
 the node publishes the pose that fits best and says that it fails the test.
-
-An odometry node broadcasts where its laser lies in a frame of its own. Every
-node hears that, so the odometry nodes here name another laser than the one
-that is placed on the robot.
 """
 
 import unittest
@@ -77,7 +73,6 @@ SEEDS = {'chord_localisation_seed_7': 7, 'chord_localisation_seed_7_too': 7,
          'chord_localisation_seed_8': 8}
 MOST_RESTARTS = 20
 FAILS = 'fails the acceptance test after %d restarts'
-ODOMETRY = {'mode': 'odometry', 'base_frame_id': 'measured_laser_link'}
 
 POSES = ((3.0, 2.5, 0.0), (3.08, 2.46, 0.05))
 PUSH = (0.10, -0.08, 0.12)
@@ -98,14 +93,14 @@ def generate_test_description():
     nodes = {}
     for noise, setting in NOISES.items():
         nodes[odometry_node(noise)] = interface_node(
-            {**ODOMETRY, **setting}, odometry_node(noise))
+            {'mode': 'odometry', **setting}, odometry_node(noise))
         map_setting = {'map_noise': MAP_NOISE} if setting else {}
         nodes[amelioration_node(noise)] = interface_node(
             {'mode': 'amelioration', **setting, **map_setting},
             amelioration_node(noise))
 
     nodes[STRICT_ODOMETRY_NODE] = interface_node(
-        {**ODOMETRY, **STRICT}, STRICT_ODOMETRY_NODE)
+        {'mode': 'odometry', **STRICT}, STRICT_ODOMETRY_NODE)
     for name, setting in {
             STRICT_NODE: {},
             NO_RESTART_NODE: {'max_recoveries': 0},

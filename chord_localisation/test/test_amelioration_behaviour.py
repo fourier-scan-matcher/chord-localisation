@@ -47,6 +47,7 @@ from chord_amelioration_test_support import (
 )
 from chord_localisation_test_support import (
     compose,
+    CUT_AT_THE_BOUND,
     interface_node,
     LEAST_RAYS,
     NODE_NAME,
@@ -162,6 +163,28 @@ class TestAmeliorationBehaviour(NodeCase):
         self.assertTrue(response.success, response.message)
         self.assert_recovered(self.harness.corrected,
                               room_scan(*true_sensor_pose()))
+
+    def test_a_correction_that_ends_on_a_bound_says_so(
+            self, proc_output, chord_localisation):
+        """
+        Say which bound the published pose lies on, in both places.
+
+        The first estimate is a little further off than xy_bound along x, and
+        the second one is turned a little further than t_bound. A result whose
+        estimate is much further off can also end at a wrong pose within the
+        bounds.
+        """
+        for displacement, setting in (((0.25, 0.0, 0.0), 'xy_bound'),
+                                      ((0.0, 0.0, 0.9), 't_bound')):
+            with self.subTest(setting=setting):
+                self.assertEqual(len(self.correct(displacement)), 1)
+                response = self.harness.call('correct_once')
+                self.assertTrue(response.success, response.message)
+                self.assertIn(CUT_AT_THE_BOUND % setting, response.message)
+
+        proc_output.assertWaitFor(CUT_AT_THE_BOUND % 'xy_bound',
+                                  process=chord_localisation, timeout=10,
+                                  stream='stderr')
 
     def test_nothing_is_published_before_start(self):
         """Publish neither a pose nor a cast before the start."""

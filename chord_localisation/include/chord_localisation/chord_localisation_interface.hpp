@@ -180,12 +180,16 @@ class Interface : public rclcpp::Node
    * against the keyframe. It is not the covariance of the difference between
    * two matches, although the motion is such a difference.
    *
-   * @param[in] result   The motion, with its covariance.
-   * @param[in] stamp    The stamp of the scan.
-   * @param[in] interval The time since the last scan that was not refused, in
-   * seconds. The velocity is the motion over this time.
+   * @param[in] result          The motion, with its covariance.
+   * @param[in] sensor_frame_id The frame that the scan names. It is the child
+   * frame of the message, so whoever reads the message can carry the velocity
+   * to the robot through the tree of the robot.
+   * @param[in] stamp           The stamp of the scan.
+   * @param[in] interval        The time since the last scan that was not
+   * refused, in seconds. The velocity is the motion over this time.
    */
-  void publishOdometry(const MatchResult& result, const rclcpp::Time& stamp,
+  void publishOdometry(const MatchResult& result,
+    const std::string& sensor_frame_id, const rclcpp::Time& stamp,
     double interval);
   void publishPath(const MatchResult& result, const rclcpp::Time& stamp);
   void publishPose(const MatchResult& result, const rclcpp::Time& stamp);
@@ -270,6 +274,10 @@ class Interface : public rclcpp::Node
     const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
     std::shared_ptr<std_srvs::srv::Trigger::Response> response);
 
+  /** @brief Warns that a published pose lies on the bounds of its match, when
+   * there is a remark that says so. */
+  void warnOfBound(const std::string& remark);
+
   /** @brief Warns that a scan of odometry mode got no pose, and why. */
   void warnOfNoPose(NoPose reason);
 
@@ -290,7 +298,6 @@ class Interface : public rclcpp::Node
   std::unique_ptr<tf2_ros::TransformBroadcaster> transform_broadcaster_;
 
   std::string global_frame_id_;
-  std::string base_frame_id_;
 
   /** @brief Start and stop write it and callbacks read it on other threads. */
   std::atomic<bool> locked_{true};
@@ -326,8 +333,10 @@ class Interface : public rclcpp::Node
   std::unique_ptr<Odometry> odometry_;
   bool start_from_wheel_odometry_{};
 
-  /** @brief The result of the latest match, in the frame of the keyframe. */
+  /** @brief The result of the latest match and the pose at which that match
+   * started, in the frame of the keyframe. */
   std::optional<Estimate> last_match_;
+  Pose last_start_{};
 
   /** @brief The pose of the sensor at the last scan that was not refused, in
    * the frame in which `odometry_` gives its poses. */
@@ -355,6 +364,9 @@ class Interface : public rclcpp::Node
    * because the call itself takes the message. */
   rclcpp::CallbackGroup::SharedPtr initial_pose_group_;
   std::string initial_pose_topic_;
+  /** @brief The child of the transform that the node publishes in
+   * `lo_frame_id_`. The frame of the sensor itself is that of each scan. */
+  std::string base_frame_id_;
   std::string lo_frame_id_;
   std::string odom_frame_id_;
 

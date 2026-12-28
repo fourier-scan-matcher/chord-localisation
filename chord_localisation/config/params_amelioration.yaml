@@ -12,10 +12,7 @@
 # Two nodes of this package can run side by side, one in each mode, by launching
 # the same file twice with a different name and a different parameter file each
 # time. Two nodes may not share a name, and the topics below are prefixed so
-# that the two never publish different message types on one topic. The
-# odometry node then needs a base_frame_id that is not a frame of the robot's
-# tree, because it publishes that frame under its own odometry frame, and a
-# frame has one parent only.
+# that the two never publish different message types on one topic.
 #
 # The key below is the wildcard rather than a node name, so this file applies
 # whatever the node is called and renaming the node cannot silently drop every
@@ -68,11 +65,6 @@
     # The frame the map and every published pose are expressed in. An estimate
     # naming any other frame is refused rather than assumed to mean this one.
     global_frame_id: "map"
-
-    # The sensor's own frame. Note that the sensor's frame used for a correction
-    # is read off the scan message rather than from here, so that nothing has to
-    # be told twice what the scan already says.
-    base_frame_id: "base_laser_link"
 
     # The robot's own frame, which is what an incoming estimate places. The node
     # works out where the sensor sits on the robot by looking up this frame
@@ -139,7 +131,11 @@
 
     # The bounds of the estimate around its start, along x and y in metres and
     # in heading in radians. The result of a match never leaves them, so a
-    # correction moves the sensor by no more than that.
+    # correction moves the sensor by no more than that. When a result lies on a
+    # bound, the match was cut there and the pose may be wrong. The corrected
+    # pose is published all the same, and the node warns. No warning is no proof
+    # of a right pose, because a match whose true pose is out of reach can also
+    # end at a wrong pose within the bounds.
     xy_bound: 0.2
     t_bound:  0.786
 
