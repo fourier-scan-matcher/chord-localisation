@@ -26,6 +26,7 @@
 #include <limits>
 #include <numbers>
 #include <random>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -375,6 +376,39 @@ TEST(RayJacobianAtPillar, EqualsCentralDifferencesOfLimitedDifferences)
     rayJacobian(slopesOf(scan, limit_m), pose.heading, unit_weights,
       max_harmonic, transform),
     centralDifferences(pose, limitedScan, step, transform), tolerance);
+}
+
+/** @brief Transforms may be made and destroyed on several threads at once, and
+ * each still gives the right harmonics. Harmonic 0 of ones is their number. */
+TEST(HarmonicTransform, IsMadeAndDestroyedOnSeveralThreadsAtOnce)
+{
+  constexpr std::size_t thread_count = 8;
+  constexpr std::size_t transforms_per_thread = 100;
+  constexpr std::size_t least_ray_count = 130;
+  constexpr double rounding = 1e-6;
+  std::vector<std::size_t> right_answers(thread_count, 0);
+  std::vector<std::jthread> threads;
+  for (std::size_t thread = 0; thread < thread_count; ++thread)
+  {
+    threads.emplace_back([&right_answers, thread]
+    {
+      for (std::size_t i = 0; i < transforms_per_thread; ++i)
+      {
+        const std::size_t rays =
+          least_ray_count + thread_count * i + thread;
+        HarmonicTransform transform(rays);
+        const Harmonics harmonics =
+          harmonicsOf(std::vector<double>(rays, 1.0), 0, transform);
+        const double difference =
+          std::abs(harmonics.front() - static_cast<double>(rays));
+        right_answers[thread] += difference < rounding ? 1 : 0;
+      }
+    });
+  }
+  threads.clear();
+
+  EXPECT_EQ(right_answers,
+    std::vector<std::size_t>(thread_count, transforms_per_thread));
 }
 
 }  // namespace

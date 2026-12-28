@@ -169,8 +169,8 @@ using RestartSource = std::function<Pose()>;
  * difference comes from the median of the absolute range differences.
  *
  * An estimator owns a HarmonicTransform, so it belongs to one thread, and two
- * threads need two estimators. No two estimators may be made or destroyed at
- * the same time, because FFTW does not allow it.
+ * threads need two estimators. Threads may make and destroy their estimators at
+ * the same time.
  */
 class JointEstimator
 {

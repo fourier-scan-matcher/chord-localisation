@@ -43,9 +43,9 @@ using HarmonicJacobian =
  * @brief The DFT of n real values, `sum of v_i * exp(-j * 2 * pi * k * i / n)`.
  *
  * It owns its transform plan and its buffers, so two threads need two objects.
- * No two objects may be made or destroyed at the same time, because FFTW does
- * not allow it. The plan does not depend on timings, so a run repeats to the
- * last bit.
+ * Threads may make and destroy their objects at the same time. A program that
+ * also calls FFTW itself has to keep its own calls apart from that. The plan
+ * does not depend on timings, so a run repeats to the last bit.
  */
 class HarmonicTransform
 {

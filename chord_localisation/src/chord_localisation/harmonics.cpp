@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <span>
 #include <type_traits>
@@ -40,6 +41,10 @@ namespace
 {
 
 using Complex = std::complex<double>;
+
+/** @brief Held while a transform of any thread is made or destroyed. FFTW
+ * allows only its transforms to run at the same time, and no other call. */
+std::mutex fftw_mutex;
 
 /** @brief Frees a buffer that FFTW allocated. */
 struct BufferDeleter
@@ -104,12 +109,17 @@ HarmonicTransform::Impl::Impl(std::size_t count)
 }
 
 HarmonicTransform::HarmonicTransform(std::size_t ray_count)
-: ray_count_(ray_count),
-  impl_(std::make_unique<Impl>(ray_count))
+: ray_count_(ray_count)
 {
+  const std::lock_guard<std::mutex> lock(fftw_mutex);
+  impl_ = std::make_unique<Impl>(ray_count);
 }
 
-HarmonicTransform::~HarmonicTransform() = default;
+HarmonicTransform::~HarmonicTransform()
+{
+  const std::lock_guard<std::mutex> lock(fftw_mutex);
+  impl_.reset();
+}
 
 std::size_t HarmonicTransform::rayCount() const
 {
