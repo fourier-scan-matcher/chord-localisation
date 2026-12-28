@@ -52,7 +52,7 @@ The files were made from the copies of the datasets that come with the public co
 | intel | Intel Research Lab, Seattle | Dirk Haehnel, and Dieter Fox as Radish names him |
 | mit_csail | MIT CSAIL Building | Cyrill Stachniss |
 
-The experiments that the pages in [`doc`](../../doc/chord.md) report also use mit_killian, which is the dataset of the MIT Killian Court from the same page. Mike Bosse and John Leonard provided it. This folder holds nothing made from it.
+The experiments that the pages in [`doc`](../../../doc/chord.md) report also use mit_killian, which is the dataset of the MIT Killian Court from the same page. Mike Bosse and John Leonard provided it. This folder holds nothing made from it.
 
 The page thanks the people who made their datasets public on Radish, the Robotics Data Set Repository. It says that these datasets are under the Creative Commons Attribution License, and links to [version 1.0](http://creativecommons.org/licenses/by/1.0/) of that licence. The page itself did not answer in December 2026. This statement comes from the [copy of the page](https://web.archive.org/web/20200223173309/http://ais.informatik.uni-freiburg.de/slamevaluation/datasets.php) that the Internet Archive took on 23 February 2020. Radish says the same on its [front page](http://web.archive.org/web/20130131213338/http://radish.sourceforge.net/index.php), and asks for this acknowledgement: These data sets were obtained from the Robotics Data Set Repository (Radish), A. Howard and N. Roy, 2003, http://radish.sourceforge.net/. Thanks go to Patrick Beeson, Cyrill Stachniss, Dirk Haehnel and Dieter Fox for providing this data. The MIT licence of this package does not cover what these files take from the datasets. The file `LICENSE` in this folder says so.
 

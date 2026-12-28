@@ -1,6 +1,6 @@
 # Maintaining CHORD
 
-This page is for the people who change the code. It gives the reasons and the numbers behind the code, the settings and the tests. [How CHORD works](chord.md) explains the method first, and this page uses its words. [The README](../../README.md) says how to build and run the package.
+This page is for the people who change the code. It gives the reasons and the numbers behind the code, the settings and the tests. [How CHORD works](chord.md) explains the method first, and this page uses its words. [The README](../README.md) says how to build and run the package.
 
 Each figure has a label. "Measured" means that a run of the released matching code gave the figure, in simulation. "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
 
@@ -10,7 +10,7 @@ Most figures come from simulated matches whose true pose is known. This part say
 
 ### The simulated matches
 
-The rooms come from five public datasets of 2D laser scans, which are aces, fr079, intel, mit_csail and mit_killian. [The note on the test data](../test/data/README.md) gives their source. A dataset scan covers half a turn. Each simulated match was made in these steps:
+The rooms come from five public datasets of 2D laser scans, which are aces, fr079, intel, mit_csail and mit_killian. [The note on the test data](../chord_localisation/test/data/README.md) gives their source. A dataset scan covers half a turn. Each simulated match was made in these steps:
 
 1. A dataset scan is closed to a whole turn with its shortest range. Its end-points make a closed polygon, which is the room.
 2. A scan is cast against that polygon from the pose of the dataset scan. Its end-points are the corners of the reference map. There are 180 corners for a match against a map, and 360 for a match against a scan.
@@ -456,7 +456,7 @@ The class `Odometry` holds the rules that turn single matches into a path. It ta
 
 When each match begins at the keyframe, a scan has to lie within the bounds around the keyframe. So a match can follow a step between two scans only up to `bound_xy_m` less the distance already gone from the keyframe. In the worst case that is `bound_xy_m` less the keyframe distance. When the sensor keeps an even step, the keyframe distance can be half of the bound at most. A shorter step than the keyframe distance then never leads farther than twice that distance, and a longer step makes each scan a keyframe (all derived).
 
-A result within the bounds of a wrong start looks like any other result. After a gap in which the sensor slowed down, the continued motion starts too far on. The match then ends on the bounds or in a wrong place, and the error stays in the path. The node warns of a result on the bounds, and the library leaves that check to its caller. A speed limit does not catch this, because the wrong step is no faster than the drive before the gap. [The README](../../README.md#the-start-from-the-previous-motion) gives measured examples. The start lies too far on by the change of the speed times the gap. For example, when a sensor stops from 1 m/s at the beginning of a gap of 0.3 s, the start is 0.3 m too far on. That is beyond the bound of 0.2 m (derived).
+A result within the bounds of a wrong start looks like any other result. After a gap in which the sensor slowed down, the continued motion starts too far on. The match then ends on the bounds or in a wrong place, and the error stays in the path. The node warns of a result on the bounds, and the library leaves that check to its caller. A speed limit does not catch this, because the wrong step is no faster than the drive before the gap. [Limits of odometry mode](odometry-limits.md#the-start-from-the-previous-motion) gives measured examples. The start lies too far on by the change of the speed times the gap. For example, when a sensor stops from 1 m/s at the beginning of a gap of 0.3 s, the start is 0.3 m too far on. That is beyond the bound of 0.2 m (derived).
 
 ### Why the shipped file starts from the previous motion
 
@@ -637,7 +637,7 @@ Two choices in the tests need a reason:
 
 ### The stored matches
 
-The folder `test/data` holds 240 matches with the poses at which a Python implementation of the method ended. [Its README](../test/data/README.md) gives their origin and their format. The implementation is separate code in another language. The test can therefore find a slip that the library and its other tests share.
+The folder `test/data` holds 240 matches with the poses at which a Python implementation of the method ended. [Its README](../chord_localisation/test/data/README.md) gives their origin and their format. The implementation is separate code in another language. The test can therefore find a slip that the library and its other tests share.
 
 All 240 poses agree, and the largest difference is 1.1e-12 m and 3.6e-15 rad (measured). The test asks for 99 %, which is 238 matches, because rounding can send a match down another path.
 
