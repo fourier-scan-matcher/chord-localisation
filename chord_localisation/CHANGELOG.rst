@@ -2,6 +2,16 @@
 Changelog for package chord_localisation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Rewrites the comments of ``params_odometry.yaml`` and
+  ``params_amelioration.yaml`` in plain words. Each comment says what the
+  setting does and gives an example with numbers. No value changes.
+* Moves the settings of the CHORD estimate to the end of the two files, with a
+  note that a user does not have to change them. In ``params_odometry.yaml``,
+  ``jump_edges`` moves there too. In ``params_amelioration.yaml``,
+  ``tf_lookup_timeout`` moves below the frames.
+
 1.0.0 (2026-12-28)
 ------------------
 * First release of the CHORD matcher as a C++ library. It matches a scan
