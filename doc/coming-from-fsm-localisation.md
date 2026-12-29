@@ -14,7 +14,7 @@ Unlike `fsm_localisation`, the package does not use CGAL.
 
 These parameters belong to the matcher of `fsm_localisation` and do not exist here: `min_magnification_size`, `max_magnification_size`, `num_iterations`, `max_counter`, `ray_search`, `enforce_early_gearup`, `enforce_translation_bound`, `recover_on_failed_sift` and `map_scan_method`.
 
-These parameters exist only here: `range_noise`, `map_noise`, `covariance_source`, `jump_edges`, and those of the section [Settings of the CHORD estimate](../README.md#settings-of-the-chord-estimate).
+These parameters exist only here: `range_noise`, `map_noise`, `covariance_source`, `jump_edges`, and those of the section [Settings of the CHORD estimate](parameters.md#settings-of-the-chord-estimate).
 
 ## The same name, another behaviour
 

@@ -4,8 +4,6 @@
 
 *One drive of a truck through a hall, with a Pepperl+Fuchs R2000 UHD at 3600 rays per scan. On the left the node computes odometry from the scans alone, without a map. Over 83 m its pose stays within 8.5 cm of a reference. On the right the node corrects the pose that the localisation of the truck gives, against a map of the hall. Both results are measured, and [Experiments](doc/experiments.md) says how.*
 
-The node can compute odometry without any map. If a localisation pipeline already gives a pose estimate, the node can also correct that estimate against the map.
-
 `chord_localisation` is a ROS 2 package written in C++ that matches 2D lidar scans. It has one node with two modes, and both modes use the same matcher.
 
 **Odometry mode** matches each scan against an earlier scan that it keeps, and reports how far the sensor moved. No map and no pose estimate are needed.
@@ -75,23 +73,7 @@ colcon build --packages-select chord_localisation
 
 ### Launch
 
-Two settings have to fit your sensor driver before the node receives a scan. `scan_topic` is the topic of the scans, and the shipped files read `/base_scan`. `scan_qos_reliability` is `reliable` in the shipped files. A driver that publishes `best_effort` then gives the node nothing. While your driver runs, this command prints the reliability of a topic, here `/scan`:
-
-```bash
-ros2 topic info --verbose /scan
-```
-
-These commands make a copy of the odometry file for a driver that publishes `best_effort` on `/scan`, and start odometry mode with it. Leave out the second `-e` line if your driver publishes `reliable`:
-
-```bash
-source ~/ros2_ws/install/setup.bash
-share=$(ros2 pkg prefix --share chord_localisation)
-sed -e 's#scan_topic: "/base_scan"#scan_topic: "/scan"#' \
-  -e 's/reliability: "reliable"/reliability: "best_effort"/' \
-  $share/config/params_odometry.yaml > ~/params_odometry.yaml
-ros2 launch chord_localisation chord_localisation.launch.xml \
-  params:=$HOME/params_odometry.yaml
-```
+Two settings have to fit your sensor driver before the node receives a scan. They are `scan_topic`, which is `/base_scan` in the shipped files, and `scan_qos_reliability`, which is `reliable` there. [The settings that have to fit your sensor driver](doc/parameters.md#the-settings-that-have-to-fit-your-sensor-driver) shows how to check your driver and how to start the node with a copy of the shipped file.
 
 Without arguments, the launch file starts odometry mode with the shipped file:
 
@@ -125,11 +107,7 @@ The launch file takes three arguments. `namespace` defaults to `/`, `node_name` 
 
 ### Both modes at once
 
-Two nodes can run side by side, one in each mode. Start the same launch file twice, in two terminals. The section [Launch](#launch) gives the command of each mode. If you made a copy of the odometry file for your sensor driver, add `params:=$HOME/params_odometry.yaml` to the command of the odometry node.
-
-Both nodes can run with the shipped files. The odometry node publishes its transform for a frame of its own, `chord_localisation/sensor`, so the sensor keeps its place on the robot in your transform tree. In a simulated room with the two shipped files, every correction was made while the odometry ran (measured).
-
-Two nodes may not share a name, so the second one needs its `node_name`. Each node also needs its own parameter file, because the two files publish on different topics. [The two parameter files](doc/parameters.md#the-two-parameter-files) explains why.
+Two nodes can run side by side, one in each mode. Start the same launch file twice, in two terminals. The section [Launch](#launch) gives the command of each mode. Two nodes may not share a name, so the second one needs its `node_name`. Each node also needs its own parameter file, because the two files publish on different topics. [The two parameter files](doc/parameters.md#the-two-parameter-files) explains why, and why both nodes can run with the shipped files.
 
 ### Call
 
@@ -139,11 +117,7 @@ After the launch the node is in stand-by and matches nothing until it is told to
 ros2 service call /chord_localisation/start std_srvs/srv/Trigger
 ```
 
-The amelioration node of the commands above has another name, so its service has another name too:
-
-```bash
-ros2 service call /chord_localisation_amelioration/start std_srvs/srv/Trigger
-```
+The service follows the name of the node. For the amelioration node of the section [Launch](#launch), it is `/chord_localisation_amelioration/start`.
 
 ## Input and output
 
@@ -223,7 +197,7 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `scan_topic` | Where the scans are read. | `/base_scan` |
 | `pose_estimate_topic` | Where the answer of the node is published. The message type differs by mode. | `<node name>/pose_estimate` |
 | `global_frame_id` | The frame of the published poses. In amelioration mode it is also the frame of the map. | `map` |
-| `base_frame_id` | The child of the transform that odometry mode publishes in `lo_frame_id`, see [The transform of odometry mode](doc/input-and-output.md#the-transform-of-odometry-mode). It names nothing else. By default it is a frame of the node's own and not that of the sensor. Both modes read the frame of the sensor from the scan. Amelioration mode does not use this setting. | `<node name>/sensor` |
+| `base_frame_id` | The child of the transform that odometry mode publishes in `lo_frame_id`. By default it is a frame of the node's own and not that of the sensor, see [The transform of odometry mode](doc/input-and-output.md#the-transform-of-odometry-mode). Amelioration mode does not use this setting. | `<node name>/sensor` |
 | `size_scan` | The number of rays that the matcher works with, counted around a full circle. With 0 the node keeps the sensor's own spacing, so a sensor with a ray every 0.25 degrees is matched at 1440 rays. A lower number makes a match faster and coarser. | 0 |
 | `xy_bound` | How far a match may move the pose away from the pose that it starts at, along x and along y, in metres. With 0.2, a match that starts at x = 1.0 m ends at an x from 0.8 to 1.2 m. | 0.2 |
 | `t_bound` | How far a match may turn the pose away from the heading that it starts at, in radians. 0.786 is about 45 degrees. | 0.786 |
@@ -253,7 +227,7 @@ Write frame ids without a leading slash, because tf2 rejects one.
 | `odom_frame_id` | The frame of the wheel odometry. It is read only with `start_from_wheel_odometry`. | `odom` |
 | `max_speed` | The fastest that the sensor can move, in metres per second. A match that moves it faster since the last scan that got a pose is refused. A scan whose stamp is not later than that of the last one is not checked. 0 sets no limit. | 0.0 |
 | `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0 sets no limit. | 0.0 |
-| `jump_edges` | `unseen` or `walls`. What the matcher does where a near wall ends and a far wall shows behind it, such as at the corner of a pillar. The outline of the keyframe has a line through open air there, from the near wall to the far one. `unseen` takes that line for a place that the keyframe did not see, and `walls` takes it for a wall. Leave it at `unseen`, which gave the lower error, see [An earlier scan](doc/chord.md#an-earlier-scan). | `unseen` |
+| `jump_edges` | `unseen` or `walls`. What the matcher makes of an edge of the keyframe that runs from a near wall to a far wall behind it, such as at the corner of a pillar. `unseen` takes the edge for a place that the keyframe did not see, and `walls` takes it for a wall. `unseen` gave the lower error, see [An earlier scan](doc/chord.md#an-earlier-scan). | `unseen` |
 
 The shipped file needs a start from the previous motion or from the wheel odometry, because its keyframe can lie further away than `xy_bound`. If you switch both off, set `keyframe_distance` to half of `xy_bound` at most. [The start of a match and the keyframes](doc/parameters.md#the-start-of-a-match-and-the-keyframes) gives the reason.
 
@@ -275,28 +249,7 @@ With `covariance_source: match`, the covariance takes the map as right, so it do
 
 ### Settings of the CHORD estimate
 
-These settings belong to the matching method, and both modes read them. You should not need to change them, which is why they stand last here and in both shipped files. The defaults are those of the library, both shipped files hold the same values, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. [The settings](doc/chord_maintenance.md#the-settings) gives the trial and the reason for each default.
-
-| Parameter | Description | Default |
-| --- | --- | --- |
-| `schedule` | A match works in stages, from the coarse shape of the surroundings to the detail. Each number is one stage, and it is the highest harmonic that the stage uses. The highest one of all sets the least number of rays. | [8, 12, 16, 24, 32, 48, 64] |
-| `steps_per_stage` | The most steps that one stage takes. | 6 |
-| `damping_start` | The damping at the start of a stage. The damping is a number that shortens a step, and a higher damping gives a shorter step. | 0.001 |
-| `damping_up` | The damping is multiplied by this number after a step that made the fit worse. That step is thrown away and solved again. | 100.0 |
-| `damping_down` | The damping is divided by this number after a step that made the fit better. | 5.0 |
-| `damping_tries` | How often one step is solved before the stage ends. | 2 |
-| `ridge` | A very small number that is added to the diagonal of the linear equations of a step. It keeps the equations solvable when the rays do not fix the pose. | 1e-12 |
-| `step_epsilon_xy` | A stage ends at a step that is shorter than this, in metres, and also turns by less than `step_epsilon_heading`. | 0.001 |
-| `step_epsilon_heading` | The turn of such a step, in radians. | 0.0001 |
-| `limit_deviations` | What a match does with a ray that disagrees far more than the others. The difference between a measured range and the expected one is cut down to this many times the typical size of these differences. When the typical difference is 0.03 m, a ray that is 5 m off counts as 0.12 m off. The same number says when two headings fit equally well, and when an edge of the keyframe is a jump from a near wall to a far one. | 4.0 |
-| `far_rays_below_harmonic` | A ray beyond that limit still helps to choose the direction of a step in the stages whose highest harmonic is below this one. With 16 those are the stages 8 and 12. | 16 |
-| `widest_bridge` | A short run of rays without a range is filled with a straight wall between the two measured rays beside it. This is the widest angle between those two rays, in radians. 0.09 is about 5 degrees. | 0.09 |
-| `bridges_below_harmonic` | The filled runs hold in the stages whose highest harmonic is below this one. With 32 those are the stages 8 to 24. | 32 |
-| `last_stage_steps` | The most steps of the last stage, which comes after the schedule and compares the ranges themselves. | 10 |
-| `last_stage_tries` | How often one step of the last stage is solved before that stage ends. | 4 |
-| `last_stage_tolerance` | The last stage ends at a step shorter than this share of the standard deviation of the result. With 0.1 and a result that is certain to 2 mm, that is a step of less than 0.2 mm. | 0.1 |
-| `acceptance_deviations` | The pass mark of the acceptance test is this number times the noise of a range difference, plus `acceptance_offset`. | 4.0 |
-| `acceptance_offset` | What is added to the pass mark of the acceptance test, in metres. | 0.001 |
+These settings belong to the matching method, and both modes read them. You should not need to change them, and the node works without a change to any of them. They stand last in both shipped files, which explain each one. [Settings of the CHORD estimate](doc/parameters.md#settings-of-the-chord-estimate) lists them with their defaults, and [The settings](doc/chord_maintenance.md#the-settings) gives the trial and the reason for each default.
 
 ## Troubleshooting
 
@@ -333,7 +286,7 @@ There is no paper about CHORD. To cite this software, use [CITATION.cff](CITATIO
 * [Building](doc/building.md) describes the container in detail, and how to use this package as a dependency of your own package.
 * [Use the library from C++](doc/using-the-library.md) shows a program that matches a scan without the node.
 * [Input and output in detail](doc/input-and-output.md) says how each mode works and what its messages, services and transforms hold.
-* [Parameters in detail](doc/parameters.md) gives the reasons behind several settings and the measurements that support them.
+* [Parameters in detail](doc/parameters.md) gives the reasons behind several settings and the measurements that support them, and lists the settings of the CHORD estimate.
 * [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose, and says what the warning about the bounds is worth.
 * [Limits of odometry mode](doc/odometry-limits.md) says when the odometry loses its way, with the simulated drives.
 * [Performance](doc/performance.md) compares CHORD with two earlier methods on simulated scans.

@@ -539,7 +539,7 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 
 ## The settings
 
-The struct `Parameters` holds all settings of a match. The node has a parameter for each of them but `acceptance_spread`, which follows its mode. The README lists those names.
+The struct `Parameters` holds all settings of a match. The node has a parameter for each of them but `acceptance_spread`, which follows its mode. [Settings of the CHORD estimate](parameters.md#settings-of-the-chord-estimate) lists those names.
 
 | Setting | Default | What it does | Reason |
 | --- | --- | --- | --- |

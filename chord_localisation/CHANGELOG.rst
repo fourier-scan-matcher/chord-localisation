@@ -14,6 +14,9 @@ Forthcoming
 * Adds the page ``doc/experiments.md`` with the paths of both modes on
   simulated drives of up to 1 km and on recordings of two trucks. The README
   shows one drive of a truck in both modes. No code changes.
+* Shortens the README. The table of the settings of the CHORD estimate and the
+  commands that fit the node to a sensor driver move to ``doc/parameters.md``.
+  No code changes.
 
 1.0.0 (2026-12-28)
 ------------------

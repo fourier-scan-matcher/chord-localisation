@@ -1,6 +1,6 @@
 # Parameters in detail
 
-This page gives the reasons behind several settings and the measurements that support them. The tables of every setting, with its meaning and its default, are in [Parameters](../README.md#parameters) in the README. [The settings](chord_maintenance.md#the-settings) on the maintenance page gives the reasons behind the settings of the CHORD estimate.
+This page gives the reasons behind several settings and the measurements that support them. The tables of the settings of the node, each with its meaning and its default, are in [Parameters](../README.md#parameters) in the README. The table of the settings of the CHORD estimate is [at the end of this page](#settings-of-the-chord-estimate), and [The settings](chord_maintenance.md#the-settings) on the maintenance page gives the reason for each of their defaults.
 
 "Measured" means that it was measured in simulation. "Derived" means that it follows by arithmetic from other statements.
 
@@ -9,6 +9,30 @@ This page gives the reasons behind several settings and the measurements that su
 Both parameter files are keyed by the wildcard `/**:` and not by a node name, so a file applies whatever the node is called. A node reads only the settings of its own mode. A value that the other mode would refuse does not stop it.
 
 Two nodes may not share a name, so the second one needs its `node_name`. The two parameter files also carry different names for `pose_estimate_topic`. Both modes publish a pose there, but the two message types differ, so the two nodes may not share that topic. The topics and the frame of the odometry node are written out in the files, so they do not change when you change `node_name`.
+
+Both nodes can run with the shipped files. The odometry node publishes its transform for a frame of its own, `chord_localisation/sensor`, so the sensor keeps its place on the robot in your transform tree. In a simulated room with the two shipped files, every correction was made while the odometry ran (measured).
+
+## The settings that have to fit your sensor driver
+
+Two settings have to fit your sensor driver before the node receives a scan. `scan_topic` is the topic of the scans, and the shipped files read `/base_scan`. `scan_qos_reliability` is `reliable` in the shipped files. A driver that publishes `best_effort` then gives the node nothing. While your driver runs, this command prints the reliability of a topic, here `/scan`:
+
+```bash
+ros2 topic info --verbose /scan
+```
+
+These commands make a copy of the odometry file for a driver that publishes `best_effort` on `/scan`, and start odometry mode with it. Leave out the second `-e` line if your driver publishes `reliable`:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+share=$(ros2 pkg prefix --share chord_localisation)
+sed -e 's#scan_topic: "/base_scan"#scan_topic: "/scan"#' \
+  -e 's/reliability: "reliable"/reliability: "best_effort"/' \
+  $share/config/params_odometry.yaml > ~/params_odometry.yaml
+ros2 launch chord_localisation chord_localisation.launch.xml \
+  params:=$HOME/params_odometry.yaml
+```
+
+If you run both modes at once, give the odometry node this copy too, with `params:=$HOME/params_odometry.yaml`.
 
 ## Frame ids and topic names
 
@@ -51,3 +75,28 @@ With `covariance_source: match`, the covariance is that of the pose of the robot
 ## Walls and unknown cells of the map
 
 A wall runs through the middle of the blocked cells, because a grid does not say where in a cell the surface lies. No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
+
+## Settings of the CHORD estimate
+
+These settings belong to the matching method, and both modes read them. You should not need to change them, which is why they stand last on this page and in both shipped files. The defaults are those of the library, both shipped files hold the same values, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. [The settings](chord_maintenance.md#the-settings) gives the trial and the reason for each default.
+
+| Parameter | Description | Default |
+| --- | --- | --- |
+| `schedule` | A match works in stages, from the coarse shape of the surroundings to the detail. Each number is one stage, and it is the highest harmonic that the stage uses. The highest one of all sets the least number of rays. | [8, 12, 16, 24, 32, 48, 64] |
+| `steps_per_stage` | The most steps that one stage takes. | 6 |
+| `damping_start` | The damping at the start of a stage. The damping is a number that shortens a step, and a higher damping gives a shorter step. | 0.001 |
+| `damping_up` | The damping is multiplied by this number after a step that made the fit worse. That step is thrown away and solved again. | 100.0 |
+| `damping_down` | The damping is divided by this number after a step that made the fit better. | 5.0 |
+| `damping_tries` | How often one step is solved before the stage ends. | 2 |
+| `ridge` | A very small number that is added to the diagonal of the linear equations of a step. It keeps the equations solvable when the rays do not fix the pose. | 1e-12 |
+| `step_epsilon_xy` | A stage ends at a step that is shorter than this, in metres, and also turns by less than `step_epsilon_heading`. | 0.001 |
+| `step_epsilon_heading` | The turn of such a step, in radians. | 0.0001 |
+| `limit_deviations` | What a match does with a ray that disagrees far more than the others. The difference between a measured range and the expected one is cut down to this many times the typical size of these differences. When the typical difference is 0.03 m, a ray that is 5 m off counts as 0.12 m off. The same number says when two headings fit equally well, and when an edge of the keyframe is a jump from a near wall to a far one. | 4.0 |
+| `far_rays_below_harmonic` | A ray beyond that limit still helps to choose the direction of a step in the stages whose highest harmonic is below this one. With 16 those are the stages 8 and 12. | 16 |
+| `widest_bridge` | A short run of rays without a range is filled with a straight wall between the two measured rays beside it. This is the widest angle between those two rays, in radians. 0.09 is about 5 degrees. | 0.09 |
+| `bridges_below_harmonic` | The filled runs hold in the stages whose highest harmonic is below this one. With 32 those are the stages 8 to 24. | 32 |
+| `last_stage_steps` | The most steps of the last stage, which comes after the schedule and compares the ranges themselves. | 10 |
+| `last_stage_tries` | How often one step of the last stage is solved before that stage ends. | 4 |
+| `last_stage_tolerance` | The last stage ends at a step shorter than this share of the standard deviation of the result. With 0.1 and a result that is certain to 2 mm, that is a step of less than 0.2 mm. | 0.1 |
+| `acceptance_deviations` | The pass mark of the acceptance test is this number times the noise of a range difference, plus `acceptance_offset`. | 4.0 |
+| `acceptance_offset` | What is added to the pass mark of the acceptance test, in metres. | 0.001 |
