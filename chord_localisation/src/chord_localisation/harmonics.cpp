@@ -30,6 +30,7 @@
 #include <numbers>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <fftw3.h>
@@ -135,9 +136,12 @@ void HarmonicTransform::compute(std::span<const double> values,
 }
 
 /**
- * @details Every change between two rays counts for one half at each of them.
- * The logarithm of the ratio is the relative change on a wall, where it makes
- * the central difference exact to the second order.
+ * @details Every change between two rays counts for one half at each of them,
+ * and for the whole at a ray that has no other change. Such a ray gets nothing
+ * from a change that is cut, because no wall has the slope of a jump. The
+ * change to or from an infinite range is not finite, and is left out. The
+ * logarithm of the ratio is the relative change on a wall, where it makes the
+ * central difference exact to the second order.
  */
 void limitedSlopes(std::span<const double> ranges, double limit_m,
   ScanSlopes& slopes)
@@ -145,6 +149,11 @@ void limitedSlopes(std::span<const double> ranges, double limit_m,
   const std::size_t ray_count = ranges.size();
   const double two_spacings_rad =
     4.0 * std::numbers::pi / static_cast<double>(ray_count);
+  const double spacing_rad = 0.5 * two_spacings_rad;
+  const auto sizeOf = [](double change)
+  {
+    return std::isfinite(change) ? std::abs(change) : 0.0;
+  };
   std::ranges::fill(slopes.range, 0.0);
   std::ranges::fill(slopes.relative, 0.0);
 
@@ -155,17 +164,27 @@ void limitedSlopes(std::span<const double> ranges, double limit_m,
   {
     const std::size_t after_next = next + 1 < ray_count ? next + 1 : 0;
     const double after = ranges[after_next] - ranges[next];
-    const double most =
-      std::max({limit_m, std::abs(before), std::abs(after)});
-    const bool is_jump = std::abs(change) > most;
-    const double kept = is_jump ? std::copysign(most, change) : change;
-    const double relative = is_jump ?
-      kept / std::min(ranges[ray], ranges[next]) :
-      std::log(ranges[next] / ranges[ray]);
-    for (const std::size_t side : {ray, next})
+    if (std::isfinite(change))
     {
-      slopes.range[side] += kept / two_spacings_rad;
-      slopes.relative[side] += relative / two_spacings_rad;
+      const double most = std::max({limit_m, sizeOf(before), sizeOf(after)});
+      const bool is_jump = std::abs(change) > most;
+      const double kept = is_jump ? std::copysign(most, change) : change;
+      const double relative = is_jump ?
+        kept / std::min(ranges[ray], ranges[next]) :
+        std::log(ranges[next] / ranges[ray]);
+      for (const auto& [side, beside] :
+        {std::pair(ray, before), std::pair(next, after)})
+      {
+        const bool is_only_change = !std::isfinite(beside);
+        if (is_only_change && is_jump)
+        {
+          continue;
+        }
+        const double angle_rad =
+          is_only_change ? spacing_rad : two_spacings_rad;
+        slopes.range[side] += kept / angle_rad;
+        slopes.relative[side] += relative / angle_rad;
+      }
     }
     before = change;
     change = after;

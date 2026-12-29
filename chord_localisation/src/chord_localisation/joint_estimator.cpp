@@ -63,6 +63,14 @@ struct NormalEquations
   Eigen::Vector3d right_side;
 };
 
+/** @brief The costs of the current pose and of a trial, taken over the same
+ * rays. */
+struct StepCosts
+{
+  double before;
+  double after;
+};
+
 /** @brief Returns the pose within the bounds around a centre that is nearest
  * to a pose. */
 Pose clampToBounds(const Pose& pose, const Pose& centre,
@@ -76,6 +84,17 @@ Pose clampToBounds(const Pose& pose, const Pose& centre,
     std::clamp(pose.y, centre.y - bound_xy, centre.y + bound_xy),
     wrapAngle(
       centre.heading + std::clamp(turn, -bound_heading, bound_heading))};
+}
+
+/** @brief Returns whether a match against references may take a pose. It may
+ * take one outside the first reference only when that is the only one and has
+ * one-sided walls and a gap. */
+bool isAllowed(const Pose& pose, std::span<const Reference> references)
+{
+  const Reference& first = references.front();
+  const bool may_lie_outside =
+    references.size() == 1 && first.one_sided && !first.gaps.empty();
+  return may_lie_outside || isInside(pose, first);
 }
 
 /** @brief Moves the values that meet a condition to the front, and returns how
@@ -387,14 +406,19 @@ class SchedulePass
    * @brief Tries the step that the equations give, with more damping after
    * every try that does not lower the cost, and returns whether the pose has
    * moved. `isShort` says whether a movement in x, y and heading is so short
-   * that the stage ends, and `costOfTrial` gives the cost of the trial scan.
-   * After a failed try the damping is at least `least_retry_damping` times the
-   * factor on it.
+   * that the stage ends, and `costsOfTrial` gives the costs that the trial scan
+   * is judged by, from the cost of the current pose. After a failed try the
+   * damping is at least `least_retry_damping` times the factor on it.
    */
-  template <typename IsShort, typename CostOfTrial>
+  template <typename IsShort, typename CostsOfTrial>
   bool dampedStep(const NormalEquations& equations, std::size_t tries,
     double least_retry_damping, double& damping, double& cost,
-    IsShort isShort, CostOfTrial costOfTrial);
+    IsShort isShort, CostsOfTrial costsOfTrial);
+
+  /** @brief Returns the costs of harmonics 0 to K at the current pose and at
+   * the trial, from the cost at the current pose. A ray that has no range at
+   * the trial takes no part in either. */
+  StepCosts costsOfTrial(double cost, std::size_t max_harmonic);
 
   /** @brief Makes a pose the current one, and takes its virtual scan out of
    * the two buffers. */
@@ -412,6 +436,7 @@ class SchedulePass
   /** @brief Computes the harmonics of the limited differences between the
    * scan and a virtual scan, each multiplied by the weight of its ray. */
   void computeDifferences(std::span<const double> virtual_scan,
+    std::span<const double> weights,
     std::span<std::complex<double>> harmonics);
 
   /** @brief Computes the Jacobian of the limited range differences at the
@@ -613,8 +638,8 @@ std::span<double> SchedulePass::differencesAfterTurnAndShift(
   for (std::ptrdiff_t ray = 0; ray < ray_count; ++ray)
   {
     const double weight = measured_[ray] * known_[from];
-    const double difference = weight *
-      std::clamp(scan_[ray] - estimate_.scan[from], -limit_, limit_);
+    const double difference = weight > 0.0 ?
+      std::clamp(scan_[ray] - estimate_.scan[from], -limit_, limit_) : 0.0;
     const double by_x = weight * derivatives_[from].x();
     const double by_y = weight * derivatives_[from].y();
     xx += by_x * by_x;
@@ -836,11 +861,14 @@ void SchedulePass::runLastStage()
       std::sqrt(movement.dot(equations.matrix * movement)) / deviation_m;
     return length < parameters_.last_stage_tolerance;
   };
-  const auto costOfTrial = [&] { return cutCost(trial_scan_, trial_known_); };
+  const auto costsOfTrial = [this](double before)
+  {
+    return StepCosts{before, cutCost(trial_scan_, trial_known_)};
+  };
   for (std::size_t i = 0; i < parameters_.last_stage_steps; ++i)
   {
     if (!dampedStep(equations, parameters_.last_stage_tries,
-      parameters_.damping_start, damping, cost, isShort, costOfTrial))
+      parameters_.damping_start, damping, cost, isShort, costsOfTrial))
     {
       break;
     }
@@ -873,10 +901,10 @@ NormalEquations SchedulePass::rayEquations()
   return equations;
 }
 
-template <typename IsShort, typename CostOfTrial>
+template <typename IsShort, typename CostsOfTrial>
 bool SchedulePass::dampedStep(const NormalEquations& equations,
   std::size_t tries, double least_retry_damping, double& damping,
-  double& cost, IsShort isShort, CostOfTrial costOfTrial)
+  double& cost, IsShort isShort, CostsOfTrial costsOfTrial)
 {
   for (std::size_t i = 0; i < tries; ++i)
   {
@@ -888,13 +916,13 @@ bool SchedulePass::dampedStep(const NormalEquations& equations,
     {
       return false;
     }
-    if (isInside(trial, references_.front()))
+    if (isAllowed(trial, references_))
     {
       cast(trial, trial_scan_, trial_known_, parameters_.jump_edges);
-      const double trial_cost = costOfTrial();
-      if (trial_cost < cost)
+      const StepCosts costs = costsOfTrial(cost);
+      if (costs.after < costs.before)
       {
-        cost = trial_cost;
+        cost = costs.after;
         moveTo(trial, trial_scan_, trial_known_);
         damping /= parameters_.damping_down;
         return true;
@@ -942,7 +970,7 @@ void SchedulePass::runStages(const Pose& start)
         weighRays(bridged);
         setLimit();
         linearise(without_far_rays);
-        computeDifferences(estimate_.scan, difference_harmonics_);
+        computeDifferences(estimate_.scan, weights_, difference_harmonics_);
         was_bridged = bridged;
         was_without_far_rays = without_far_rays;
       }
@@ -1034,7 +1062,8 @@ void SchedulePass::bridgeMissingRays()
 
 /**
  * @details The weights hold for the current pose and for the trials of the
- * step from it, so that the costs of a step are sums over the same rays.
+ * step from it. A trial leaves out the rays that have no range there, on both
+ * sides, so that the costs of a step are sums over the same rays.
  */
 void SchedulePass::weighRays(bool with_bridges)
 {
@@ -1043,12 +1072,12 @@ void SchedulePass::weighRays(bool with_bridges)
 }
 
 void SchedulePass::computeDifferences(std::span<const double> virtual_scan,
-  std::span<std::complex<double>> harmonics)
+  std::span<const double> weights, std::span<std::complex<double>> harmonics)
 {
   for (std::size_t i = 0; i < scan_.size(); ++i)
   {
-    ray_values_[i] = weights_[i] *
-      std::clamp(scan_[i] - virtual_scan[i], -limit_, limit_);
+    ray_values_[i] = weights[i] > 0.0 ?
+      std::clamp(scan_[i] - virtual_scan[i], -limit_, limit_) : 0.0;
   }
   transform_.compute(ray_values_, harmonics);
 }
@@ -1084,6 +1113,30 @@ void SchedulePass::setLimit()
     absoluteDifferences(scan_, estimate_.scan, weights_, ray_values_)));
 }
 
+/**
+ * @details The step moves the end of the walls that the reference knows over
+ * the scan. A ray that passes that end has nothing to compare with at the
+ * trial, so a charge for it would speak against a step that fits every other
+ * ray better.
+ */
+StepCosts SchedulePass::costsOfTrial(double cost, std::size_t max_harmonic)
+{
+  std::vector<double> common_weights(weights_.size());
+  std::ranges::transform(weights_, trial_scan_, common_weights.begin(),
+    [](double weight, double range)
+    {
+      return std::isfinite(range) ? weight : 0.0;
+    });
+  double before = cost;
+  if (common_weights != weights_)
+  {
+    computeDifferences(estimate_.scan, common_weights, trial_harmonics_);
+    before = costOf(trial_harmonics_, max_harmonic);
+  }
+  computeDifferences(trial_scan_, common_weights, trial_harmonics_);
+  return {before, costOf(trial_harmonics_, max_harmonic)};
+}
+
 /** @details It is a damped Gauss-Newton step. */
 bool SchedulePass::step(std::size_t max_harmonic, double& damping)
 {
@@ -1100,11 +1153,7 @@ bool SchedulePass::step(std::size_t max_harmonic, double& damping)
       return shift < parameters_.step_epsilon_xy_m &&
         turn < parameters_.step_epsilon_heading_rad;
     },
-    [&]
-    {
-      computeDifferences(trial_scan_, trial_harmonics_);
-      return costOf(trial_harmonics_, max_harmonic);
-    });
+    [&](double before) { return costsOfTrial(before, max_harmonic); });
 }
 
 Pose SchedulePass::trialPose(const NormalEquations& equations,
@@ -1149,7 +1198,7 @@ std::optional<Estimate> JointEstimator::match(std::span<const double> scan,
   std::span<const Reference> references, const Pose& initial,
   std::optional<double> range_difference_m, const RestartSource& restarts)
 {
-  if (!isInside(initial, references.front()))
+  if (!isAllowed(initial, references))
   {
     return std::nullopt;
   }
@@ -1165,8 +1214,13 @@ std::optional<Estimate> JointEstimator::match(std::span<const double> scan,
     while (!(best.spread <= spread_limit) &&
       best.restarts < parameters_.max_restarts)
     {
+      Pose start = restarts();
+      while (references.size() > 1 && !isAllowed(start, references))
+      {
+        start = restarts();
+      }
       Estimate next =
-        solve(scan, references, restarts(), initial, first.margin());
+        solve(scan, references, start, initial, first.margin());
       addRestart(best, next);
     }
   }
@@ -1208,7 +1262,7 @@ RestartSource uniformRestarts(const Pose& initial, const Reference& reference,
     {
       pose = {initial.x + shift(engine), initial.y + shift(engine),
         wrapAngle(initial.heading + turn(engine))};
-    } while (!isInside(pose, reference));
+    } while (!isAllowed(pose, std::span(&reference, 1)));
     return pose;
   };
 }

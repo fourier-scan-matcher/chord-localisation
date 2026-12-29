@@ -112,6 +112,13 @@ std::size_t rayAfter(std::size_t ray, std::size_t ray_count)
   return ray + 1 == ray_count ? 0 : ray + 1;
 }
 
+/** @brief Returns the cross product of the tail of an edge and the edge. It is
+ * positive when the sensor lies on the left of the edge. */
+double tailCrossEdge(const SeenVertex& tail, const SeenVertex& head)
+{
+  return tail.x * (head.y - tail.y) - tail.y * (head.x - tail.x);
+}
+
 /** @brief Lowers the ranges of the rays that meet the edge between two
  * vertices to their distance from that edge. A ray may pass beyond an end of
  * the edge by the tolerance, as a share of its length, and still meet it.
@@ -136,7 +143,7 @@ void castEdge(const SeenVertex& tail, const SeenVertex& head,
 
   const double edge_x = head.x - tail.x;
   const double edge_y = head.y - tail.y;
-  const double tail_cross_edge = tail.x * edge_y - tail.y * edge_x;
+  const double tail_cross_edge = tailCrossEdge(tail, head);
   std::size_t ray = first % ray_count;
   for (std::size_t i = first; i <= last; ++i)
   {
@@ -337,6 +344,13 @@ const std::vector<Point>& rayDirections(std::size_t ray_count)
  * apart. A ray with a gap before its wall stops at that gap. A ray through the
  * end that a wall and a gap share stops at the wall, whatever the rounding.
  * Seen from outside the outline, a ray can also miss every edge.
+ *
+ * With one-sided walls it leaves the gaps out, and keeps the nearest edge that
+ * a ray meets from behind apart. A ray with such an edge before its wall has no
+ * range. A ray through the end that a wall shares with an edge met from behind
+ * stops at the wall, unless that edge is nearly parallel to the ray. The
+ * rounding error of the range to such an edge can exceed the tolerance, and the
+ * ray then has no range.
  */
 void castScan(const Pose& pose, const Reference& reference,
   std::span<double> ranges, std::span<double> known, JumpEdges jump_edges)
@@ -344,11 +358,13 @@ void castScan(const Pose& pose, const Reference& reference,
   const std::vector<Point>& directions = rayDirections(ranges.size());
   const std::vector<SeenVertex> vertices =
     seenVertices(pose, reference.outline, ranges.size());
-  const bool has_gaps = !reference.gaps.empty();
+  const bool one_sided = reference.one_sided;
+  const bool has_gaps = !one_sided && !reference.gaps.empty();
   const bool hides_jumps =
     jump_edges == JumpEdges::unseen && !reference.jumps.empty();
   std::vector<double> at_gap(has_gaps ? ranges.size() : 0, no_range);
   std::vector<double> at_jump(hides_jumps ? ranges.size() : 0, no_range);
+  std::vector<double> at_back(one_sided ? ranges.size() : 0, no_range);
 
   std::ranges::fill(ranges, no_range);
   auto gap = reference.gaps.begin();
@@ -358,11 +374,22 @@ void castScan(const Pose& pose, const Reference& reference,
     {
       const bool is_gap = gap != reference.gaps.end() && *gap == head;
       gap += is_gap ? 1 : 0;
+      const bool is_jump =
+        hides_jumps && jump != reference.jumps.end() && *jump == head;
+      jump += is_jump ? 1 : 0;
+      if (one_sided && is_gap)
+      {
+        return;
+      }
+      if (one_sided && tailCrossEdge(vertices[tail], vertices[head]) <= 0.0)
+      {
+        castEdge(vertices[tail], vertices[head], directions, at_back);
+        return;
+      }
       castEdge(vertices[tail], vertices[head], directions,
         is_gap ? std::span(at_gap) : ranges);
-      if (hides_jumps && jump != reference.jumps.end() && *jump == head)
+      if (is_jump)
       {
-        ++jump;
         castEdge(vertices[tail], vertices[head], directions, at_jump,
           -edge_tolerance);
       }
@@ -375,6 +402,13 @@ void castScan(const Pose& pose, const Reference& reference,
     const bool is_wall = at_gap[ray] >= ranges[ray] * (1.0 - edge_tolerance);
     known[ray] = is_wall ? known[ray] : 0.0;
     ranges[ray] = std::min(ranges[ray], at_gap[ray]);
+  }
+  for (std::size_t ray = 0; ray < at_back.size(); ++ray)
+  {
+    const bool is_behind =
+      at_back[ray] < ranges[ray] * (1.0 - edge_tolerance);
+    known[ray] = is_behind ? 0.0 : known[ray];
+    ranges[ray] = is_behind ? no_range : ranges[ray];
   }
   if (hides_jumps)
   {
@@ -449,6 +483,21 @@ bool isInside(const Pose& pose, const Reference& reference)
   return inside;
 }
 
+/** @details The edge of a ring of one vertex joins that vertex to itself, so it
+ * is no wall. */
+bool hasWall(const Reference& reference)
+{
+  bool has_wall = false;
+  visitEdges(reference.outline.size(), reference.ring_starts,
+    [&](std::size_t tail, std::size_t head)
+    {
+      has_wall |= tail != head &&
+        !std::ranges::binary_search(reference.gaps, head) &&
+        !std::ranges::binary_search(reference.jumps, head);
+    });
+  return has_wall;
+}
+
 bool isMissing(double range)
 {
   return !(range > 0.0 && range < no_range);
@@ -499,6 +548,7 @@ Reference scanToReference(std::span<const double> ranges, const Pose& pose,
     ++vertex;
   }
   reference.jumps = jumpsOf(ranges, parameters.limit_deviations);
+  reference.one_sided = true;
   return reference;
 }
 

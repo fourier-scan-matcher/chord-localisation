@@ -273,6 +273,91 @@ TEST_P(SlopesOnFlatWall, FollowAngleToNormal)
 INSTANTIATE_TEST_SUITE_P(RayCounts, SlopesOnFlatWall,
   ::testing::Values(360, 3600));
 
+class SlopesBesideMissingRays : public ::testing::TestWithParam<double>
+{
+};
+
+/**
+ * @brief A ray beside a ray with no range takes its slope from its wall alone,
+ * and a ray with no range has the slope 0. On a flat wall at the distance h the
+ * slopes at the bearing b are `h * tan b / cos b` and `tan b`.
+ *
+ * @details Inside the arc the tolerances are those of the central difference in
+ * SlopesOnFlatWall. The first and the last ray have a neighbour on one side
+ * only. The error of a one-sided difference of a function f over the ray
+ * spacing s is `s / 2 * max |f''|`. The second derivative is
+ * `h * (tan^2 b + 1 / cos^2 b) / cos b` for the slope and `1 / cos^2 b` for the
+ * relative slope. All of them grow up to the ends of the arc.
+ */
+TEST_P(SlopesBesideMissingRays, FollowWallAlone)
+{
+  const std::size_t ray_count = 360;
+  const std::size_t rays_to_a_side = 45;
+  const std::size_t first = ray_count / 2 - rays_to_a_side;
+  const std::size_t last = ray_count / 2 + rays_to_a_side;
+  const double distance_m = 2.0;
+  const double spacing = raySpacing(ray_count);
+  const double end_bearing = rayBearing(last, ray_count, 0.0);
+  const double tangent = std::tan(end_bearing);
+  const double cosine = std::cos(end_bearing);
+  const double central = spacing * spacing / 6.0;
+  const double one_sided = spacing / 2.0;
+  std::vector<double> ranges(ray_count,
+    std::numeric_limits<double>::infinity());
+  for (std::size_t i = first; i <= last; ++i)
+  {
+    ranges[i] = distance_m / std::cos(rayBearing(i, ray_count, 0.0));
+  }
+
+  const ScanSlopes slopes = slopesOf(ranges, GetParam());
+
+  for (std::size_t i = 0; i < ray_count; ++i)
+  {
+    SCOPED_TRACE(i);
+    if (i < first || i > last)
+    {
+      EXPECT_EQ(slopes.range[i], 0.0);
+      EXPECT_EQ(slopes.relative[i], 0.0);
+      continue;
+    }
+    const bool is_end = i == first || i == last;
+    const double tolerance = distance_m / cosine * (is_end ?
+      one_sided * (std::pow(tangent, 2) + 1.0 / (cosine * cosine)) :
+      central * (std::pow(tangent, 3) + 5.0 * tangent / (cosine * cosine)));
+    const double relative_tolerance = (is_end ? one_sided :
+      central * 2.0 * tangent) / (cosine * cosine);
+    const double bearing = rayBearing(i, ray_count, 0.0);
+    EXPECT_NEAR(slopes.range[i],
+      distance_m * std::tan(bearing) / std::cos(bearing), tolerance);
+    EXPECT_NEAR(slopes.relative[i], std::tan(bearing), relative_tolerance);
+  }
+}
+
+/** @brief The limits lie above every change of the range on the wall. */
+INSTANTIATE_TEST_SUITE_P(Limits, SlopesBesideMissingRays,
+  ::testing::Values(1.0, std::numeric_limits<double>::infinity()));
+
+/** @brief The last ray before a run of missing rays has the slopes 0 when a
+ * jump lies between it and its only neighbour, because no wall has the slope of
+ * a jump. */
+TEST(SlopesBesideJump, AreZeroAtRayWithNoOtherNeighbour)
+{
+  const std::size_t ray_count = 360;
+  const std::size_t measured_count = 90;
+  const double near_m = 2.0;
+  const double far_m = 5.0;
+  const double limit_m = 0.1;
+  std::vector<double> ranges(ray_count,
+    std::numeric_limits<double>::infinity());
+  std::fill_n(ranges.begin(), measured_count, near_m);
+  ranges[measured_count - 1] = far_m;
+
+  const ScanSlopes slopes = slopesOf(ranges, limit_m);
+
+  EXPECT_EQ(slopes.range[measured_count - 1], 0.0);
+  EXPECT_EQ(slopes.relative[measured_count - 1], 0.0);
+}
+
 /** @brief The poses in the irregular room at which Jacobians are taken. */
 const auto jacobian_poses = ::testing::Values(
   Pose{2.6, 1.9, 0.0}, Pose{1.4, 1.1, 0.7}, Pose{4.3, 2.4, -2.5});

@@ -104,8 +104,7 @@ std::size_t raysPerTurn(double spacing_rad);
 bool spansMoreThanATurn(const SensorScan& scan);
 
 /** @brief Returns whether the end-points of a whole-turn scan go around the
- * sensor. They do not when the scan misses about half a turn in one block. A
- * match against such a scan would start outside of it and have no result. */
+ * sensor. They do not when the scan misses about half a turn in one block. */
 bool goesAroundSensor(std::span<const double> ranges);
 
 /** @brief Returns whether the rays of a scan reach as far to the left of the

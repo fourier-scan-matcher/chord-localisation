@@ -94,7 +94,12 @@ struct ScanSlopes
  * jump moves with the nearer wall, so its relative size is that of the nearer
  * range.
  *
- * @param[in]  ranges  The scan. Every range is positive and finite.
+ * Only a change between two finite ranges counts. A ray with one such change
+ * beside it takes its whole slope from it, or has the slopes 0 when that change
+ * is cut. A ray with none, and a ray with no finite range, has the slopes 0.
+ *
+ * @param[in]  ranges  The scan. Every range is positive. A ray with no range is
+ * infinite.
  * @param[in]  limit_m The limit on a range difference, in metres. It may be
  * infinite.
  * @param[out] slopes  The slopes. Its two lists already have one entry per ray.

@@ -18,10 +18,13 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -698,6 +701,120 @@ TEST(Solve, LeavesGapOfReferenceOut)
 
   EXPECT_LE(errorAgainst(reference), parameters.step_epsilon_xy_m);
   EXPECT_GT(errorAgainst({reference.outline}), parameters.step_epsilon_xy_m);
+}
+
+/** @brief The rays of an earlier scan with a blind sector. They lie so close
+ * together that its ring cuts the corners of a room by little. */
+constexpr std::size_t earlier_ray_count = 3600;
+
+/** @brief Returns the ring of an earlier scan with a field of view. */
+Reference narrowRing(const Pose& earlier, const Polygon& room,
+  double field_of_view_rad)
+{
+  return scanToReference(scanWithFieldOfView(earlier, room, earlier_ray_count,
+    field_of_view_rad), earlier, Parameters{});
+}
+
+class MatchOfNarrowScans : public ::testing::TestWithParam<double>
+{
+};
+
+/**
+ * @brief A match of two scans of one sensor with a blind sector of half a turn
+ * or more returns the true pose, from a start at the pose of the earlier scan.
+ */
+TEST_P(MatchOfNarrowScans, RecoversTruePose)
+{
+  const double field_of_view_rad = GetParam();
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Pose truth{earlier.x + 0.10, earlier.y - 0.05,
+    earlier.heading + 0.15};
+
+  const std::optional<Estimate> estimate =
+    JointEstimator(Parameters{}, ray_count).match(
+      scanWithFieldOfView(truth, irregularRoom(), ray_count,
+        field_of_view_rad),
+      narrowRing(earlier, irregularRoom(), field_of_view_rad), earlier,
+      std::nullopt, {});
+
+  ASSERT_TRUE(estimate.has_value());
+  expectPoseOfStages(estimate->pose, truth);
+}
+
+INSTANTIATE_TEST_SUITE_P(FieldsOfView, MatchOfNarrowScans,
+  ::testing::Values(pi, 2.0 * pi / 3.0, pi / 2.0));
+
+/**
+ * @brief In a corridor a match returns the true pose when the sensor has backed
+ * up past the straight line across the blind sector of the earlier scan.
+ */
+TEST(Match, RecoversPoseFromBeyondBlindSectorOfEarlierScan)
+{
+  const double field_of_view_rad = 200.0 * pi / 180.0;
+  const double step_back_m = 0.15;
+  const Polygon corridor = rectangle(6.0, 1.2);
+  const Pose earlier{2.5, 0.6, 0.0};
+  const Pose truth = movedBack(earlier, step_back_m);
+  const double line_m = lineBehindSensor(scanWithFieldOfView(earlier, corridor,
+    earlier_ray_count, field_of_view_rad), field_of_view_rad);
+  ASSERT_GT(line_m, 0.0);
+  ASSERT_GT(step_back_m, line_m);
+
+  const std::optional<Estimate> estimate =
+    JointEstimator(Parameters{}, ray_count).match(
+      scanWithFieldOfView(truth, corridor, ray_count, field_of_view_rad),
+      narrowRing(earlier, corridor, field_of_view_rad), truth, std::nullopt,
+      {});
+
+  ASSERT_TRUE(estimate.has_value());
+  expectPoseOfStages(estimate->pose, truth);
+}
+
+/**
+ * @brief A match against an earlier scan of 270 degrees returns the true pose
+ * when the step towards it takes many rays past the end of the walls that the
+ * earlier scan saw.
+ */
+TEST(Match, RecoversPoseWhenRaysPassEndOfEarlierScan)
+{
+  const double field_of_view_rad = 1.5 * pi;
+  const double offset_m = 0.2;
+  const Polygon room = roomWithPartition();
+  const Pose earlier{3.1, 2.1, -1.0};
+  const Pose truth{earlier.x - offset_m, earlier.y + offset_m,
+    earlier.heading};
+
+  const std::optional<Estimate> estimate =
+    JointEstimator(Parameters{}, ray_count).match(
+      scanWithFieldOfView(truth, room, ray_count, field_of_view_rad),
+      narrowRing(earlier, room, field_of_view_rad), earlier, std::nullopt,
+      {});
+
+  ASSERT_TRUE(estimate.has_value());
+  expectPoseOfStages(estimate->pose, truth);
+}
+
+/**
+ * @brief A match against an earlier scan of half a turn returns the true pose
+ * where a step that sheds rays fits the rays it keeps worse than before. Such a
+ * step is refused, because both sides are judged on the rays that it keeps.
+ */
+TEST(Match, RefusesStepThatOnlyShedsRays)
+{
+  const double offset_m = 0.2;
+  const double turn_rad = 0.3;
+  const Polygon room = rectangle(5.0, 3.0);
+  const Pose earlier{2.1, 1.8, -2.0};
+  const Pose truth{earlier.x + offset_m, earlier.y - offset_m,
+    earlier.heading + turn_rad};
+
+  const std::optional<Estimate> estimate =
+    JointEstimator(Parameters{}, ray_count).match(
+      scanWithFieldOfView(truth, room, ray_count, pi),
+      narrowRing(earlier, room, pi), earlier, std::nullopt, {});
+
+  ASSERT_TRUE(estimate.has_value());
+  expectPoseOfStages(estimate->pose, truth);
 }
 
 /**
@@ -1435,6 +1552,49 @@ TEST(Match, TakesRestartWhenNoRayCountsFromFirstStart)
   EXPECT_LE(positionDifference(estimate.pose, truth), rounding);
 }
 
+/** @brief A match against the rings of two earlier scans of half a turn has no
+ * result from a start that lies outside the first ring. */
+TEST(Match, HasNoResultOutsideFirstOfSeveralRings)
+{
+  const double step_back_m = 0.1;
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Pose start = movedBack(earlier, step_back_m);
+  const Pose turned{earlier.x, earlier.y, earlier.heading + pi};
+  const std::vector<Reference> rings{
+    narrowRing(earlier, irregularRoom(), pi),
+    narrowRing(turned, irregularRoom(), pi)};
+  ASSERT_FALSE(isInside(start, rings.front()));
+
+  EXPECT_FALSE(JointEstimator(Parameters{}, ray_count).match(
+    scanWithFieldOfView(start, irregularRoom(), ray_count, pi), rings, start,
+    std::nullopt, {}).has_value());
+}
+
+/** @brief A match against several rings takes no restart that lies outside the
+ * first ring, and takes the next pose of the source in its place. */
+TEST(Match, SkipsRestartOutsideFirstOfSeveralRings)
+{
+  const double step_m = 0.1;
+  Parameters parameters;
+  parameters.max_restarts = 1;
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Pose inside = movedBack(earlier, -step_m);
+  const Pose outside = movedBack(earlier, step_m);
+  const Reference ring = narrowRing(earlier, irregularRoom(), pi);
+  const std::vector<Reference> rings{ring, ring};
+  ASSERT_TRUE(isInside(inside, ring));
+  ASSERT_FALSE(isInside(outside, ring));
+  ListedRestarts restarts({outside, inside});
+
+  const std::optional<Estimate> estimate =
+    JointEstimator(parameters, ray_count).match(disturbedScan(inside), rings,
+      inside, no_noise_m, restarts.source());
+
+  ASSERT_TRUE(estimate.has_value());
+  EXPECT_EQ(estimate->restarts, 1u);
+  EXPECT_EQ(restarts.taken(), 2u);
+}
+
 /** @brief Returns the poses that a source draws from one engine seed. */
 std::vector<Pose> drawnPoses(const Pose& initial, const Reference& room,
   const Parameters& parameters, std::mt19937_64::result_type seed)
@@ -1472,6 +1632,83 @@ TEST(UniformRestarts, StayWithinBoundsAndReference)
       parameters.bound_heading_rad + rounding);
     EXPECT_TRUE(isInside(pose, room));
   }
+}
+
+/** @brief Every pose around the sensor of an earlier scan of a whole turn lies
+ * inside the ring of that scan, also beside a wall. */
+TEST(UniformRestarts, StayInsideRingOfWholeScan)
+{
+  const Parameters parameters;
+  const Reference ring = scanToReference(
+    scanAt(beside_corner, irregularRoom(), ray_count), beside_corner,
+    parameters);
+  ASSERT_TRUE(ring.gaps.empty());
+
+  const std::vector<Pose> poses =
+    drawnPoses(beside_corner, ring, parameters, 1);
+
+  EXPECT_TRUE(std::ranges::all_of(poses, [&ring](const Pose& pose)
+  {
+    return isInside(pose, ring);
+  }));
+}
+
+/** @brief Returns whether a pose lies within the bounds around another one. */
+bool isWithinBounds(const Pose& pose, const Pose& centre,
+  const Parameters& parameters)
+{
+  return std::abs(pose.x - centre.x) <= parameters.bound_xy_m + rounding &&
+    std::abs(pose.y - centre.y) <= parameters.bound_xy_m + rounding &&
+    headingDifference(pose, centre) <=
+      parameters.bound_heading_rad + rounding;
+}
+
+/**
+ * @brief Around the sensor of an earlier scan of half a turn the poses lie
+ * within the bounds, and some lie behind the sensor and some ahead of it.
+ */
+TEST(UniformRestarts, LieOnBothSidesOfHalfTurnScan)
+{
+  const Parameters parameters;
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Reference ring = narrowRing(earlier, irregularRoom(), pi);
+
+  const std::vector<Pose> poses = drawnPoses(earlier, ring, parameters, 1);
+
+  const auto isBehind = [&earlier](const Pose& pose)
+  {
+    return (pose.x - earlier.x) * std::cos(earlier.heading) +
+      (pose.y - earlier.y) * std::sin(earlier.heading) < 0.0;
+  };
+  EXPECT_TRUE(std::ranges::all_of(poses, [&](const Pose& pose)
+  {
+    return isWithinBounds(pose, earlier, parameters);
+  }));
+  EXPECT_TRUE(std::ranges::any_of(poses, isBehind));
+  EXPECT_FALSE(std::ranges::all_of(poses, isBehind));
+}
+
+/**
+ * @brief Around the sensor of an earlier scan of a quarter of a turn a source
+ * gives a pose within the bounds. The call runs in a process of its own, which
+ * an alarm ends, so that a call that never returns fails the test.
+ */
+TEST(UniformRestarts, ReturnPoseAtSensorOfQuarterTurnScan)
+{
+  const unsigned int deadline_s = 5;
+  const Parameters parameters;
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Reference ring = narrowRing(earlier, irregularRoom(), pi / 2.0);
+  std::mt19937_64 engine(1);
+  const RestartSource source =
+    uniformRestarts(earlier, ring, parameters, engine);
+
+  EXPECT_EXIT(
+    {
+      alarm(deadline_s);
+      std::exit(isWithinBounds(source(), earlier, parameters) ?
+        EXIT_SUCCESS : EXIT_FAILURE);
+    }, ::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 /** @brief Two engines with the same seed give the same poses. */
