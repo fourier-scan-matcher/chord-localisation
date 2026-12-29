@@ -1,21 +1,27 @@
 # Experiments
 
-This page shows the paths that CHORD gives on long drives, in simulation and on recordings of a truck, in both modes of the node. Every figure on this page is measured, unless the text says otherwise.
+This page shows the paths that CHORD gives on long drives, on recordings of two trucks and in simulation, in both modes of the node. Every figure on this page is measured, unless the text says otherwise.
 
 Table of contents
 =================
 
 * [The setup](#the-setup)
 * [How to read a panel](#how-to-read-a-panel)
-* [Simulated drives with a range noise of 0.01 m](#simulated-drives-with-a-range-noise-of-001-m)
-* [Simulated drives with a range noise of 0.10 m](#simulated-drives-with-a-range-noise-of-010-m)
 * [A truck with a Pepperl+Fuchs R2000 UHD](#a-truck-with-a-pepperlfuchs-r2000-uhd)
 * [A truck with a SICK LRS-4000](#a-truck-with-a-sick-lrs-4000)
+* [Simulated drives with a range noise of 0.01 m](#simulated-drives-with-a-range-noise-of-001-m)
+* [Simulated drives with a range noise of 0.10 m](#simulated-drives-with-a-range-noise-of-010-m)
 * [What these experiments do not show](#what-these-experiments-do-not-show)
 
 ## The setup
 
 Every run uses the matching code of version 1.0.0 and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The runs call the library without the node, with the match function that the node uses.
+
+### The recordings of the trucks
+
+Two trucks drove in a hall. One carries a Pepperl+Fuchs R2000 UHD, which gave 3600 rays per scan at 50 scans per second. The other carries a SICK LRS-4000, which gave 9000 rays per scan at 12.5 scans per second. On a standing truck with the first scanner, the range of one ray scatters with a standard deviation of 0.008 m in the median. There is no such figure for the second scanner.
+
+There is no true pose for a truck. The reference of odometry mode is the pose that an earlier version of this matcher found in a map of the hall, so the reference is not independent of CHORD. Amelioration mode corrects the pose that the localisation of the truck logged, and a panel can only show how far a correction moved that pose.
 
 ### The simulated drives
 
@@ -26,12 +32,6 @@ There are 15 drives with a path of about 50, 100, 200, 500 and 1000 m, five in e
 * The sensor moves at up to 1.5 m/s. It turns in arcs and on the spot, and it stops on about a quarter of its legs.
 * Odometry mode gets every scan.
 * Amelioration mode gets every tenth scan, which is five scans per second. The map is an occupancy grid of the true walls with cells of 0.05 m. Each estimate lies off the true pose by a uniform draw within 0.2 m along x, within 0.2 m along y and within 0.786 rad. These are the bounds of the shipped file.
-
-### The recordings of the trucks
-
-Two trucks drove in a hall. One carries a Pepperl+Fuchs R2000 UHD, which gave 3600 rays per scan at 50 scans per second. The other carries a SICK LRS-4000, which gave 9000 rays per scan at 12.5 scans per second. On a standing truck with the first scanner, the range of one ray scatters with a standard deviation of 0.008 m in the median. There is no such figure for the second scanner.
-
-There is no true pose for a truck. The reference of odometry mode is the pose that an earlier version of this matcher found in a map of the hall, so the reference is not independent of CHORD. Amelioration mode corrects the pose that the localisation of the truck logged, and a panel can only show how far a correction moved that pose.
 
 The time of a match comes from one core of an i7-13700H. Other programs ran on the machine at the same time, so the times are rough.
 
@@ -45,6 +45,40 @@ The header of an image gives the scanner where there is a real one, the number o
 * The last figure is the longest time of one match.
 
 The panels of an image stand in the order of the length of their paths, row by row. The simulated drives have one image for each map: the warehouse first, then the hall, then the office.
+
+## A truck with a Pepperl+Fuchs R2000 UHD
+
+Odometry mode ran with the shipped file on three drives. Every scan got a pose. The table gives the median position error over stretches of 20 m of path, beside that of the wheel odometry of the truck.
+
+| Path | CHORD | Wheel odometry |
+| --- | --- | --- |
+| 39 m | 2.6 cm | 19.5 cm |
+| 83 m | 3.8 cm | 103.5 cm |
+| 112 m | 6.2 cm | 114.7 cm |
+
+![Odometry mode on the truck with the Pepperl+Fuchs scanner](figures/truck_odometry_3600_rays.png)
+
+Amelioration mode ran with `xy_bound` at 0.5 m, where the shipped file has 0.2 m. The logged pose of this truck lies about 0.3 m from where the scan fits the map. With 0.2 m most corrections ended on the bound, for example 4670 of the 5060 corrections of the longest drive. With 0.5 m none does. [The bounds of the estimate](troubleshooting.md#the-bounds-of-the-estimate) says what a result on a bound means.
+
+![Amelioration mode on the truck with the Pepperl+Fuchs scanner](figures/truck_amelioration_3600_rays_bound_0.5.png)
+
+## A truck with a SICK LRS-4000
+
+Odometry mode ran with the shipped file on five drives. Ranges below 2 m were left out, because the body of this truck fills 8 % of the rays there. Every scan got a pose. The errors are larger than with the first scanner. On the drive of 190 m the heading is 14.8 degrees off at worst, and the end of that drive is no nearer to the reference than the wheel odometry is.
+
+| Path | CHORD | Wheel odometry |
+| --- | --- | --- |
+| 77 m | 9.2 cm | 26.2 cm |
+| 83 m | 10.6 cm | 34.8 cm |
+| 190 m | 15.7 cm | 29.3 cm |
+| 198 m | 5.5 cm | 70.0 cm |
+| 277 m | 9.6 cm | 60.4 cm |
+
+![Odometry mode on the truck with the SICK scanner](figures/truck_odometry_9000_rays.png)
+
+Three of these drives hold a logged pose. Amelioration mode ran on them with `xy_bound` at 0.5 m. On the longest of the three, 32 of 2658 corrections still ended on the bound. The map of these three drives is older than the drives, and the corrected path is jagged in places. A correction takes about 33 ms in the median at 9000 rays, against about 5 ms at 3600 rays.
+
+![Amelioration mode on the truck with the SICK scanner](figures/truck_amelioration_9000_rays_bound_0.5.png)
 
 ## Simulated drives with a range noise of 0.01 m
 
@@ -81,40 +115,6 @@ The corrections against the map hardly change. The worst error is 3.6 cm.
 ![Amelioration mode in the hall, range noise 0.10 m](figures/sim_noise_0.10_amelioration_hall.png)
 
 ![Amelioration mode in the office, range noise 0.10 m](figures/sim_noise_0.10_amelioration_office.png)
-
-## A truck with a Pepperl+Fuchs R2000 UHD
-
-Odometry mode ran with the shipped file on three drives. Every scan got a pose. The table gives the median position error over stretches of 20 m of path, beside that of the wheel odometry of the truck.
-
-| Path | CHORD | Wheel odometry |
-| --- | --- | --- |
-| 39 m | 2.6 cm | 19.5 cm |
-| 83 m | 3.8 cm | 103.5 cm |
-| 112 m | 6.2 cm | 114.7 cm |
-
-![Odometry mode on the truck with the Pepperl+Fuchs scanner](figures/truck_odometry_3600_rays.png)
-
-Amelioration mode ran with `xy_bound` at 0.5 m, where the shipped file has 0.2 m. The logged pose of this truck lies about 0.3 m from where the scan fits the map. With 0.2 m most corrections ended on the bound, for example 4670 of the 5060 corrections of the longest drive. With 0.5 m none does. [The bounds of the estimate](troubleshooting.md#the-bounds-of-the-estimate) says what a result on a bound means.
-
-![Amelioration mode on the truck with the Pepperl+Fuchs scanner](figures/truck_amelioration_3600_rays_bound_0.5.png)
-
-## A truck with a SICK LRS-4000
-
-Odometry mode ran with the shipped file on five drives. Ranges below 2 m were left out, because the body of this truck fills 8 % of the rays there. Every scan got a pose. The errors are larger than with the first scanner. On the drive of 190 m the heading is 14.8 degrees off at worst, and the end of that drive is no nearer to the reference than the wheel odometry is.
-
-| Path | CHORD | Wheel odometry |
-| --- | --- | --- |
-| 77 m | 9.2 cm | 26.2 cm |
-| 83 m | 10.6 cm | 34.8 cm |
-| 190 m | 15.7 cm | 29.3 cm |
-| 198 m | 5.5 cm | 70.0 cm |
-| 277 m | 9.6 cm | 60.4 cm |
-
-![Odometry mode on the truck with the SICK scanner](figures/truck_odometry_9000_rays.png)
-
-Three of these drives hold a logged pose. Amelioration mode ran on them with `xy_bound` at 0.5 m. On the longest of the three, 32 of 2658 corrections still ended on the bound. The map of these three drives is older than the drives, and the corrected path is jagged in places. A correction takes about 33 ms in the median at 9000 rays, against about 5 ms at 3600 rays.
-
-![Amelioration mode on the truck with the SICK scanner](figures/truck_amelioration_9000_rays_bound_0.5.png)
 
 ## What these experiments do not show
 
