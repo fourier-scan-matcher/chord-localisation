@@ -11,6 +11,9 @@ Forthcoming
   note that a user does not have to change them. In ``params_odometry.yaml``,
   ``jump_edges`` moves there too. In ``params_amelioration.yaml``,
   ``tf_lookup_timeout`` moves below the frames.
+* Adds the page ``doc/experiments.md`` with the paths of both modes on
+  simulated drives of up to 1 km and on recordings of two trucks. The README
+  shows one drive of a truck in both modes. No code changes.
 
 1.0.0 (2026-12-28)
 ------------------

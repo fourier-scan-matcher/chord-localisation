@@ -1,5 +1,11 @@
 # CHORD: Coarse-to-fine Harmonic Optimisation of Range Data
 
+![One drive of a truck in both modes of the node](doc/figures/two_modes.png)
+
+*One drive of a truck through a hall, with a Pepperl+Fuchs R2000 UHD at 3600 rays per scan. On the left the node computes odometry from the scans alone, without a map. Over 83 m its pose stays within 8.5 cm of a reference. On the right the node corrects the pose that the localisation of the truck gives, against a map of the hall. Both results are measured, and [Experiments](doc/experiments.md) says how.*
+
+The node can compute odometry without any map. If a localisation pipeline already gives a pose estimate, the node can also correct that estimate against the map.
+
 `chord_localisation` is a ROS 2 package written in C++ that matches 2D lidar scans. It has one node with two modes, and both modes use the same matcher.
 
 **Odometry mode** matches each scan against an earlier scan that it keeps, and reports how far the sensor moved. No map and no pose estimate are needed.
@@ -310,7 +316,7 @@ Odometry mode can lose its way without a warning. The shipped file was run on 21
 
 ## Performance
 
-These figures come from simulated scans with a range noise of 0.03 m. The median position error of a match is 2.4 mm against a right map and 4.4 mm against an earlier scan. Against a map whose corners are off by a noise of 0.05 m it is 24.8 mm. One match takes about 0.3 ms on one core of an i7-13700H (all measured). [Performance](doc/performance.md) compares these figures with two earlier methods, and [How accurate it is](doc/chord.md#how-accurate-it-is) gives the other noise levels. No figure in this repository comes from a real robot.
+These figures come from simulated scans with a range noise of 0.03 m. The median position error of a match is 2.4 mm against a right map and 4.4 mm against an earlier scan. Against a map whose corners are off by a noise of 0.05 m it is 24.8 mm. One match takes about 0.3 ms on one core of an i7-13700H (all measured). [Performance](doc/performance.md) compares these figures with two earlier methods, and [How accurate it is](doc/chord.md#how-accurate-it-is) gives the other noise levels. [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
 
 ## Licensing
 
@@ -331,6 +337,7 @@ There is no paper about CHORD. To cite this software, use [CITATION.cff](CITATIO
 * [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose, and says what the warning about the bounds is worth.
 * [Limits of odometry mode](doc/odometry-limits.md) says when the odometry loses its way, with the simulated drives.
 * [Performance](doc/performance.md) compares CHORD with two earlier methods on simulated scans.
+* [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
 * [Licensing](doc/licensing.md) gives the licence of the sources, the obligations of a redistributed binary and the terms of the test data.
 * [Coming from fsm_localisation](doc/coming-from-fsm-localisation.md) lists what a user of `fsm_localisation` has to change.
 * [Maintaining CHORD](doc/chord_maintenance.md) gives the reasons and the numbers behind the code, for people who change it.

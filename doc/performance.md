@@ -12,7 +12,7 @@ The table compares CHORD with two earlier methods, [FSM](https://doi.org/10.1109
 | a map whose corners are off by a noise of 0.05 m | 24.8 mm, 6.04 % | 32.3 mm, 9.97 % | 42.5 mm, 17.96 % |
 | an earlier scan | 4.4 mm, 0.14 % | 7.9 mm, 2.32 % | 11.6 mm, 6.70 % |
 
-Against the wrong map, the largest errors of CHORD are above those of FSM. The 99th percentile of the position error is 289 mm there, and that of FSM is 205 mm. One match of CHORD takes about 0.3 ms on one core of an i7-13700H (measured). [How CHORD works](chord.md#how-accurate-it-is) gives the other noise levels, and [Maintaining CHORD](chord_maintenance.md#how-the-figures-were-made) says how the figures were made. No figure in this repository comes from a real robot.
+Against the wrong map, the largest errors of CHORD are above those of FSM. The 99th percentile of the position error is 289 mm there, and that of FSM is 205 mm. One match of CHORD takes about 0.3 ms on one core of an i7-13700H (measured). [How CHORD works](chord.md#how-accurate-it-is) gives the other noise levels, and [Maintaining CHORD](chord_maintenance.md#how-the-figures-were-made) says how the figures were made. No figure on this page comes from a real robot. [Experiments](experiments.md) has results from recordings of two trucks.
 
 ## When a match takes too long
 
