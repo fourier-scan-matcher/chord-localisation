@@ -60,9 +60,9 @@ The caster goes over the edges once. An edge can only meet the rays that point b
 - A ray through a corner has to meet one of the two edges there. The test accepts a ray that passes the end of an edge by up to 1e-12 of the length of the edge.
 - The directions of the rays are the same for each scan with the same number of rays, so each thread keeps them in a table. The corners are turned into the frame of the sensor and the rays stay as they are. The table holds one number of rays. A thread that changes between two numbers computes the table again at each cast.
 
-From outside the outline, a ray can miss each edge. It then gets an infinite range. A match never tries a pose outside the reference. The function `solve` does not check its start, so its caller has to give one that lies inside.
+From outside the outline, a ray can miss each edge. It then gets an infinite range. A match tries a pose outside the reference only when the reference is the ring of one earlier scan and that ring has a gap. In every other case the function `solve` needs a start that lies inside. It does not check the start, so its caller has to give a right one.
 
-A ray that stops at a gap still gets the range to the gap. A step can bring a ray from a wall to a gap, and the slopes of the rays beside it need a range there.
+A ray that stops at a gap of a map still gets the range to the gap. A step can bring a ray from a wall to a gap, and the slopes of the rays beside it need a range there. A gap in the ring of an earlier scan stops no ray. The ray goes on until it meets a wall. When it meets none, or meets the first wall from behind, it has no range and does not count.
 
 ## Occupancy grids
 
@@ -113,6 +113,79 @@ The cut decides whether the Jacobian fits the cost. The table compares three for
 | The jumps are not cut | 1.54 and 2.24 | 5.54 and 11.5 |
 | The jumps are cut to the limit, all rays | 1.29 and 1.94 | 5.38 and 11.4 |
 | The jumps are cut, only rays within the limit | 0.034 and 0.118 | 0.18 and 0.25 |
+
+### The last ray before a gap
+
+The last ray before a ray with no range gets the slope of the straight line through the end-points of the two rays before it, when its own end-point lies on that line to within the noise and the line meets the ray by more than the noise explains. The first ray after a gap is treated the same way, with the two rays after it.
+
+Along a wall that is seen at a flat angle, the range changes more from each ray to the next. The change to the last ray is therefore the largest one, and it has no change beyond it to compare with. The rule of the part before this one would take it for a jump. The last ray would then get the slope 0, and its range would seem to change by almost 1 m for each metre along a corridor, where the true change is 0 (derived).
+
+Let s be the angle from one ray to the next, `d_1` the range of the ray before the last one, `d_2` the range of the ray before that, and `d_0` the range from the sensor to the line along the last ray. The inverse of the range to a straight line is a sine of the bearing, so (derived)
+
+```
+1 / d_0 = 2 * cos(s) / d_1 - 1 / d_2
+t = -(cos(s) / d_0 - 1 / d_1) / sin(s) * d_0    change of d with the bearing = t * d_0
+```
+
+Here t is the relative slope at the last ray in the direction from the two rays to it. When the last ray lies on the wall, the change beside it is not cut, for the ray before it either. When it lies elsewhere, or the noise hides whether the line meets the ray at all, the code goes on as for a run of two rays. The change is then the whole slope of the last ray, and when it is cut the slope is 0.
+
+Two conditions decide whether the last ray lies on the wall. The first one is that the inverse of its range r differs from `1 / d_0` by at most
+
+```
+limit / sqrt(2) * G + 1e-12 / r    G = sqrt(1 / r^4 + (2 * cos(s))^2 / d_1^4 + 1 / d_2^4)
+```
+
+An error of a range changes the inverse of that range by the error divided by the square of the range. The formula for `1 / d_0` passes on the change of `1 / d_1` with the factor `2 * cos(s)`, and that of `1 / d_2` with the factor 1. Together with the noise of the last range itself, the difference of the two inverses has G times the deviation of one range. The limit is made for the difference between a scan and a virtual scan, which has `sqrt(2)` times that deviation, so the factor `1 / sqrt(2)` keeps the number of deviations the same (all derived, to first order). The second term covers the rounding when a scan without noise makes the limit 0.
+
+The second condition is that the line meets the last ray by more than the noise explains:
+
+```
+1 / d_0 > limit / sqrt(2) * H    H = sqrt((2 * cos(s))^2 / d_1^4 + 1 / d_2^4)
+```
+
+A line that runs along the last ray or away from it has a `1 / d_0` of 0 or less. H is G without the part of the last range, because `1 / d_0` comes from the other two ranges alone. The slope t is divided by `1 / d_0`. When the noise can bring `1 / d_0` to 0, the slope can have any size, so it is not known. With the condition, the size of t is below the larger of `1 / tan(s)` and `sqrt(2) * d_1 / (limit * sin(2 * s))` (derived). A limit of 0 leaves the condition that `1 / d_0` is positive. The rule has no setting of its own.
+
+A true wall that is near can fail the second condition. Let a be the distance from the sensor to the wall. The margin is `1 / d_0` divided by its limit, and the wall passes when the margin is above 1. The margin is least where the wall is seen square, because there the three ranges are all close to a. It is then `sqrt(2) * a / (limit * sqrt(5))`. At an angle b between the ray and the normal of the wall it is larger by the factor `1 / cos(b)` (derived for a small s). A computation over all bearings with ranges up to 200 m, for a wall at 0.3, 1.2 and 5 m and for 360, 1200 and 3600 rays, gave the same least margins to within 0.2 %. Only beyond about `a / (2 * s^2)`, which is 1600 times the distance of the wall at 360 rays, does the margin fall below that value (derived).
+
+| Limit | Least margin, wall at 0.3 m | Wall at 1.2 m | Wall at 5 m | Nearest wall that passes at every angle |
+| --- | --- | --- | --- | --- |
+| 0.17 m | 1.1 | 4.5 | 18.6 | 0.27 m |
+| 0.57 m | 0.33 | 1.3 | 5.5 | 0.90 m |
+| 1 m | 0.19 | 0.76 | 3.2 | 1.6 m |
+
+A limit of 0.17 m stands for 4 deviations at a noise of 0.03 m in both scans, and 0.57 m for a noise of 0.10 m. The limit is 1 m when the median range difference is 0.17 m, as it can be at the start of a match with a poor initial pose. The last ray on a nearer wall then takes its slope from the change beside it, as long as that change is not cut. The relative slope is then wrong by about `s / (2 * cos(b)^2)`. For a wall at 1.2 m and a limit of 1 m that is at most 0.015 at 360 rays, because a wall seen at a flatter angle passes (all derived).
+
+The inverses are compared because no part of G grows with `d_0`. A limit on the difference of the ranges themselves would grow with the square of `d_0`. Take the ranges 2, 3.95 and 5 m at 360 rays, where the first two rays meet two different walls. The line through their end-points meets the last ray 160 m away. With a limit of 0.04 m on a range difference, the limit in metres would be 203 m there, so each last ray of up to 363 m would pass (derived).
+
+Both conditions assume that the wall is straight over three rays, that the noise is small beside the three ranges, and that a virtual range is as noisy as a range of the scan. A virtual range lies between two end-points of the earlier scan, so it is in truth 0.71 to 1 times as noisy. The default of 4 deviations is then 4 to 4.9 deviations of the difference. Against a map the virtual scan has no noise, and the limit is on the wide side (derived).
+
+The table says how often the last ray of a run gets a slope other than 0 (all measured). A probe gave straight walls 1.5 and 5 m to the side to the function that computes the slopes, with the last ray at 10 and at 20 m. Every range had Gaussian noise of its own of 0.01, 0.03 or 0.10 m, and each case had at least 100000 runs of three rays. The limit was 4 times the noise, as when one of the two scans has noise, and 5.7 times, as when both have it. A jump moves the last ray away from the sensor, beyond the wall. Each cell gives the lowest and the highest share over its cases.
+
+| Rays | Limit over noise | On the wall | 0.5 m beyond, noise 0.01 m | 0.5 m beyond, noise 0.03 m | 0.5 m beyond, noise 0.10 m | 2 m beyond |
+| --- | --- | --- | --- | --- | --- | --- |
+| 360 | 4 | 99.5 to 99.8 % | 0 % | 0.02 to 7.9 % | 84 to 94 % | 0 to 2.5 % |
+| 360 | 5.7 | at least 99.99 % | 0 % | 1.3 to 40 % | 98.6 to 99.7 % | 0 to 21 % |
+| 1200 | 4 | 99.6 to 99.8 % | 0 % | 0.01 to 0.1 % | 82 to 87 % | 0 to 0.01 % |
+| 1200 | 5.7 | at least 99.99 % | 0 % | 0.6 to 3.4 % | 98 to 99 % | 0 to 0.4 % |
+| 3600 | 4 | 99.8 to 99.9 % | 0 % | 0.01 to 0.02 % | 80 to 82 % | 0 % |
+| 3600 | 5.7 | at least 99.99 % | 0 % | 0.4 to 0.8 % | 98 % | 0 to 0.09 % |
+
+With a noise of 0.10 m, a jump of 0.5 m lies within the noise that the line carries on, so the rule cannot tell it from the wall. A jump towards the sensor makes the change beside the last ray smaller, and in some of these cases that change is then not cut. The last ray took its slope from it in up to 100 % of the runs, for 0.5 m at every number of rays and for 2 m at 360 and 1200 rays (measured).
+
+A long last ray that meets another wall can still pass, because the inverse of a long range is small. It then gets the slope of a line that it does not lie on, and that slope has the bound of the second condition. For example, let the noise be 0.03 m in both scans, and the two rays before the last one 1 and 1.7 m long. At 360 rays, their line meets the last ray 5.7 m away. Each last ray from 3.1 to 33 m passes and gets the relative slope of that line, 134 (derived).
+
+The next table counts such rays (all measured). A second probe drew 18 million runs of three ranges for each row, a third of them at each of 360, 1200 and 3600 rays, with the three noise levels and the two limits of the table before. The last ray met a wall of its own, at least 0.5 m off the line. Its range was drawn evenly over the logarithm, from 0.5 m to the greatest range, and so were the two ranges before it when those rays met two walls. When they met one wall, its distance was drawn in that way up to a quarter of the greatest range, and its angle evenly. A line within 1 degree of the ray has a relative slope above 57.
+
+| Greatest range | The two rays before meet | Taken for a ray on the wall | Of all runs, line within 1 degree of the ray | Largest relative slope | Largest slope in m/rad |
+| --- | --- | --- | --- | --- | --- |
+| 20 m | one wall | 851071, 4.7 % | 85001, 0.5 % | 540 | 2.1e3 |
+| 20 m | two walls | 351881, 2.0 % | 203145, 1.1 % | 9.1e3 | 9.0e5 |
+| 60 m | one wall | 446692, 2.5 % | 42557, 0.2 % | 270 | 5.5e3 |
+| 60 m | two walls | 200934, 1.1 % | 126149, 0.7 % | 1.5e4 | 1.3e7 |
+| 200 m | one wall | 261665, 1.5 % | 23984, 0.1 % | 250 | 7.3e4 |
+| 200 m | two walls | 119432, 0.7 % | 78609, 0.4 % | 2.3e4 | 2.2e8 |
+
+Of the rays taken after one wall, 99 % had a noise of 0.10 m, and of those after two walls 80 % (measured). Every largest relative slope comes from 3600 rays, where the angle s is small and the bound is high. Drawn ranges are harsher than a room. In 18000 matches in a room of 8 by 6 m with five pillars, at 120, 180 and 270 degrees and a noise of 0.01 and 0.03 m, the rule took 414578 last rays for rays on the wall. None of them had a line within 1 degree of the ray, and the largest relative slope was 50 (measured).
 
 ### Rays beyond the limit
 
@@ -228,7 +301,7 @@ Two settings control the bridges. `widest_bridge_rad` says which run is short, i
 | bridges in the scan up to K = 48 | +1.2 +- 1.1, 0.30 % | -0.5 +- 1.2, 0.94 % |
 | bridges in the scan in all stages | +1.2 +- 1.2, 0.30 % | -0.9 +- 1.4, 0.94 % |
 
-The bridges in the ring are worth the most. Without them, each missing ray of the earlier scan leaves a gap, and the rays of the new scan that stop there do not count. The bridges in the scan itself lower the error only when many rays are missing. How long they hold changes the mean error by about 1 % at most. Runs of 2, 4 and 8 rays cannot be told apart. The default of 0.09 rad stands for 4 rays of 360. The bridges end before the detail is matched, because a straight bridge cuts the corners of a room. Against a map no change moves the mean error by more than 1 % (measured).
+The bridges in the ring are worth the most. Without them, each missing ray of the earlier scan leaves a gap, and a ray of the new scan that goes through the gap and meets no wall behind it does not count. The bridges in the scan itself lower the error only when many rays are missing. How long they hold changes the mean error by about 1 % at most. Runs of 2, 4 and 8 rays cannot be told apart. The default of 0.09 rad stands for 4 rays of 360. The bridges end before the detail is matched, because a straight bridge cuts the corners of a room. Against a map no change moves the mean error by more than 1 % (measured).
 
 At some poses no ray counts. All range differences then have the weight 0, the step is zero, and the stages end where they began. The median and the cost of such a candidate are infinite, so each other candidate is better. When the spread of the result is infinite, the match has no result.
 
@@ -447,7 +520,9 @@ So a result on a bound is a reason to doubt the pose. It does not prove that the
 The class `Odometry` holds the rules that turn single matches into a path. It takes any matcher, so its tests run without the estimator.
 
 - A scan becomes the keyframe when its match lies far enough from the keyframe. The decision uses the result of the match. A result whose error points forward passes the distance a little earlier, so the path can come out a little too long (inferred). A run that decides by the start of the match in place of its result would show how much.
-- A keyframe needs a ring that goes around its sensor. A match has no result when its start lies outside the reference. The ring of a scan that misses about half a turn in one block does not contain the sensor. As a keyframe it would end the odometry, because each match after it would fail. `goesAroundSensor` tests this with the same rule that a match uses. Before this rule, none of 299 whole scans after such a first scan got a pose. With the rule, 298 did (measured).
+- A keyframe needs a wall, which joins the end-points of two neighbouring rays. Without a wall no ray of a later scan can count, and each match after it would fail. The caller of the class makes this check, and the node uses `hasWall` for it.
+- The first keyframe also has to see enough. A range on the share `keyframe_seen_share` of the rays of its sensor is enough, and so are ranges that go around the sensor (`goesAroundSensor`). Something can cover a sensor at its first scan. As the keyframe, that scan leaves the scans after it a few rays to match, and the error of their matches stays in the path.
+- When the sensor sees the whole turn, every later keyframe has to go around it. A scan does not go around its sensor when it misses about half a turn in one block. So such a sensor keeps its keyframe while something covers it. A narrower sensor sees one side only in an open place too, so each of its scans with a wall can replace the keyframe. A sensor sees the whole turn when the angle that its rays leave out is no wider than `widest_bridge`, which is 0.09 rad or about 5 degrees, so a sensor of 350 degrees counts as a narrower one (`seesWholeTurn`). [Which scan can be the keyframe](#which-scan-can-be-the-keyframe) gives the figures behind this rule and the one before it.
 - The previous motion is continued along an arc, at the same speed and turning rate. It lasts for the time since the last scan with a pose. Take an arc of unit length that turns by the angle w. Its end lies at `sin(w) / w` along the first heading, and at `(1 - cos(w)) / w` to the left of it (derived). The code finds the length of the arc from the motion, and scales the length and the turn by the ratio of the two times.
 - After a match with no result, the previous motion is forgotten. With the start from the previous motion, the next match then begins at the last pose. The wheel pose is not forgotten, so with the start from the wheels the next match begins from the wheels again. Without either, each match begins at the keyframe as always. The rule is needed because the start of the match lay outside the ring of the keyframe. The continued motion would put each later start still farther out. Without this rule, no scan got a pose after a gap of 10 s with the shipped file. With it, all scans but the first one did (measured).
 - After a refused match, nothing changes. The next motion is counted from the last scan with a pose, and so is the time.
@@ -457,6 +532,116 @@ The class `Odometry` holds the rules that turn single matches into a path. It ta
 When each match begins at the keyframe, a scan has to lie within the bounds around the keyframe. So a match can follow a step between two scans only up to `bound_xy_m` less the distance already gone from the keyframe. In the worst case that is `bound_xy_m` less the keyframe distance. When the sensor keeps an even step, the keyframe distance can be half of the bound at most. A shorter step than the keyframe distance then never leads farther than twice that distance, and a longer step makes each scan a keyframe (all derived).
 
 A result within the bounds of a wrong start looks like any other result. After a gap in which the sensor slowed down, the continued motion starts too far on. The match then ends on the bounds or in a wrong place, and the error stays in the path. The node warns of a result on the bounds, and the library leaves that check to its caller. A speed limit does not catch this, because the wrong step is no faster than the drive before the gap. [Limits of odometry mode](odometry-limits.md#the-start-from-the-previous-motion) gives measured examples. The start lies too far on by the change of the speed times the gap. For example, when a sensor stops from 1 m/s at the beginning of a gap of 0.3 s, the start is 0.3 m too far on. That is beyond the bound of 0.2 m (derived).
+
+### Which scan can be the keyframe
+
+The first keyframe has to see enough, and a later one has to go around a sensor that sees the whole turn. This part gives the figures behind the two rules. All of them are measured in simulation, unless they are marked otherwise. A turn has 360 rays, the range noise is 0.03 m, the keyframe settings are those of the shipped file, and the matches start from the previous motion.
+
+A share of rays with a range cannot tell a covered sensor from a sensor in an open place. Two sets of drives looked for such a share.
+
+- In the first set, nothing covers the sensor, but it drives out of a hall into an open place and sees little there. It has a field of view of 120 to 360 degrees and a range of 5 to 20 m. In 39 of the 84 kinds of drive nearly every drive is lost whatever the rule is, so these kinds say nothing. When a scan below a share of 0.20 could not become the keyframe, no kind lost its path more often. With 0.25 two kinds did, and with 0.50 it was 31 kinds.
+- In the second set, something covers a sensor of 180 to 360 degrees for one scan, which is the first scan or one where a keyframe is due. As the keyframe, a covered scan with a range on 40 % of its rays spoiled the path more often in 2 of 32 kinds of drive. With 50 % it did so in none.
+
+So a scan with a range on 20 to 50 % of its rays can be either. The first keyframe asks for the upper end, 0.5, because a sensor that waits for its first keyframe loses time and not its path. A later keyframe cannot ask for it. A narrower sensor that leaves a room would then keep a keyframe that its scans no longer meet.
+
+A narrower sensor pays for this. When it is covered at the scan where a keyframe is due, it loses its path more often than with release 1.0.0. That release asks every keyframe to go around its sensor, so the covered scan never becomes the keyframe. For the same reason, release 1.0.0 loses a narrower sensor that leaves a hall. The next two tables hold both sides, with 72 drives for each figure.
+
+A drive out of a hall and along the front of a building goes on for 18 m, with a range of 10 m. It is lost when it ends more than 1 m off.
+
+| Field of view | Lost with release 1.0.0 | Lost with this version |
+| --- | --- | --- |
+| 220 degrees | 72 | 0 |
+| 200 degrees | 72 | 0 |
+| 190 degrees | 72 | 0 |
+| 180 degrees | 72, because it gets no keyframe | 0 |
+
+A drive in which one scan is covered goes on for 3 m, and it is lost when it ends more than 0.1 m off. Each cell holds the lost drives when the covered scan keeps a range on 2, 5, 20, 60 and 120 neighbouring rays.
+
+| Place and field of view | Lost with release 1.0.0 | Lost with this version |
+| --- | --- | --- |
+| Room, 360 degrees | 6, 13, 17, 4 and 0 | the same |
+| Room, 270 degrees | 4, 19, 7, 6 and 0 | 65, 70, 58, 14 and 0 |
+| Room, 200 degrees | 7, 14, 7, 0 and 0 | 66, 67, 52, 0 and 0 |
+| Corridor, 360 degrees | 15, 24, 21, 9 and 1 | the same |
+| Corridor, 270 degrees | 16, 19, 18, 8 and 0 | 65, 64, 58, 25 and 0 |
+| Corridor, 200 degrees | 15, 21, 16, 8 and 0 | 65, 62, 51, 17 and 0 |
+
+A sensor that starts in an open place can wait for its first keyframe for long. In front of the building, a sensor of 180 to 200 degrees with a range of 10 m saw a share of 0.45 to 0.47. None of the 72 drives of 10 m along the front got a keyframe. In a yard with seven boxes of 1 m, a sensor of 180 or 190 degrees saw a share of 0.39 to 0.42, and none of its drives got one either. Release 1.0.0 gives these sensors no keyframe there as well. Of 1728 drives that start in an open place, each one without a keyframe had none with release 1.0.0 either. A `keyframe_seen_share` of 0.35 lies below each of these shares, so with it the first scan becomes the keyframe (derived). That helps a narrower sensor only. A sensor that sees the whole turn starts with a lower value too, but it keeps its first keyframe until a scan goes around it, and in the open none does. Such a sensor drove along the front of a building, with nothing on its other side, a value of 0.35 and a range of 10 m, and its first scan had a range on 44 to 45 % of its rays. After 25 m each of 24 drives was more than 1 m off, with a median error of 13.7 m.
+
+In two places, a narrower sensor loses its path more often than with release 1.0.0 although nothing covers it. The next table has two runs of 72 drives in each cell. Each drive leaves the hall and goes on for 18 m, and it is lost when it ends more than 1 m off. The last column shows this version with the rule for a sensor that sees the whole turn.
+
+| Place, field of view and range | Lost with release 1.0.0 | Lost with this version | Lost with the other rule |
+| --- | --- | --- | --- |
+| One bare straight wall, 270 degrees, 10 m | 49 and 50 | 70 and 70 | 64 and 67 |
+| Yard with seven boxes, 220 degrees, 10 m | 41 and 28 | 47 and 53 | 14 and 14 |
+| Yard with seven boxes, 220 degrees, 20 m | 42 and 29 | 53 and 51 | 20 and 18 |
+
+In the yard, the rule for a later keyframe causes the loss. With the other rule, this version loses fewer drives there than release 1.0.0 does.
+
+Along the bare wall, no range tells the position along it, and every version loses that position soon after the last corner is out of range. Each of the 72 drives of the first run was more than 1 m off at some scan, with release 1.0.0, with this version and with the other rule. The poses wander after that, so the count at the last scan depends on where they happen to be. Over the last 5 m, 60, 67 and 65 of the 72 drives were off on average, in the order of the table. A single match is no worse than in release 1.0.0. At the first match of each drive that was more than 0.1 m off along the wall, this version was 0.19 m off, and release 1.0.0 was 0.18 m off from the same start (medians). The size of the error at the end is what differs. This version takes new keyframes along the wall, and the errors add up. After 18 m their median is 24 m, against about 6 m with release 1.0.0 and with the other rule.
+
+For a sensor that sees the whole turn, with the same range of 10 m, this version is worse than release 1.0.0 along this wall. The rule for the comparison was set before the drives, and this version did not pass it here. Such a sensor loses its position after about 15 m with both versions, and with this version it then goes wrong faster. In three runs of 72 drives, release 1.0.0 lost 62, 56 and 61 drives and this version 67, 68 and 68. The median error at the end was 2.5 to 3.1 m and 5.1 to 6.0 m. The cause is the start of the matches. When a match starts outside the ring of the keyframe, with its gaps closed by straight lines, release 1.0.0 gives the scan no pose. This version matches it. In a trial of this version that also gave such scans no pose, 51, 55 and 51 drives were lost. The same rule keeps the path in other open places, as the next table shows for 72 drives in each cell and a sensor that sees the whole turn.
+
+| Drive and range | Lost with release 1.0.0 | Lost with this version | Lost in the trial |
+| --- | --- | --- | --- |
+| Out of the hall, along a front 8 m away, 10 m | 72 | 18 | 72 |
+| Out of the hall, along a front 16 m away, 20 m | 35 | 0 | 17 |
+| Out of the hall, along the near front, 10 m | 19 | 0 | 26 |
+| Start before the near front, 10 m | 38 | 0 | 42 |
+| Out of the hall, along the bare wall, 10 m | 56 | 68 | 55 |
+
+The covariance does not tell of a lost position along a wall. The noise of the keyframe makes the bare wall look rough, so about 100 rays of such a match seem to fix the position along it. The covariance then gives a deviation of 0.05 m in the median, and release 1.0.0 gives the same. With a keyframe without noise, this version gives 66 m.
+
+Drives that start in the yard have the same weakness. With 220 degrees and 10 m, release 1.0.0 lost 42 and 41 of 72 drives and this version 52 and 49. Chance can explain the difference in each of these two runs.
+
+Two tests of `test_odometry.cpp` hold the rule for a later keyframe, and both drive the real matcher. The errors are those over 100 seeds of the noise. A whole-turn sensor that is covered for one scan ends at most 0.004 m off. With the rule of a narrower sensor it ends at least 0.045 m off, and the test allows 0.02 m. A sensor of 200 degrees that leaves a hall ends at most 0.19 m off. With the rule of a whole-turn sensor it ends at least 0.58 m off, and the test allows 0.5 m.
+
+### The choice between two matches
+
+When a scan was matched twice, the code keeps the match from the motion unless the one from the last pose fits better by more than the noise of the scan explains. This part gives the two limits behind that sentence.
+
+The first match starts from the motion and the second from the last pose. The noise of the scan always makes one of the two figures a little lower. In a bare corridor whose ends are out of range, both matches fit equally well at different places. A choice by the lower figure alone would then take the last pose in about half of the scans, and the motion of those scans would be lost.
+
+Let n be the number of rays of the scan with a range. The spread m of a match is the median of its n absolute range differences `a_i`, and a ray that does not count has an infinite one. The overlap p is the share of the n rays that count. The second match fits better when
+
+```
+m_1 - m_2 > sqrt(M_1^2 + M_2^2)    M = limit_deviations * 1.4826 * median of |a_i - m| / sqrt(n)
+```
+
+When fewer than half of the rays count in both matches, both spreads are infinite. The second match then fits better when
+
+```
+p_2 - p_1 > sqrt(P_1^2 + P_2^2)    P = limit_deviations * sqrt(p * (1 - p) / n)
+```
+
+A finite spread always beats an infinite one, because then most of the rays speak for one match and not for the other. With equal deviations the first limit is `limit_deviations * s * sqrt(1 / n_1 + 1 / n_2)`, the form that the search for the heading has. The rule has no setting of its own.
+
+Both formulas take the two figures as independent. They are not, because both come from the same scan. The variance of a difference is the sum of the two variances less twice their covariance, so the sign of the covariance says in which direction the formula errs (derived).
+
+- The two medians hold the noise of the same rays. Where the same rays count in both matches, this noise moves both medians the same way and the covariance is positive. The limit is then too wide, and the code keeps the motion a little more often than the noise asks for.
+- The covariance of the two shares is `(p_12 - p_1 * p_2) / n`, where `p_12` is the share of the rays that count in both matches. When mostly the same rays count, it is positive and the limit is again too wide. When different rays count, it is negative and the limit is too narrow, so the code leaves the motion too easily. With both shares below one half, the true deviation is at most `sqrt(2)` times the one of the formula. The 4 deviations of the default are then at least 2.8.
+
+Two more assumptions make the limits too narrow. The median of the absolute values of Gaussian noise with the deviation d has the deviation `0.79 * d / sqrt(n)`, and the formula gives `0.59 * d / sqrt(n)`. The 4 deviations of the default are therefore 3.0 deviations of the median (derived). The formulas also take the rays as independent of each other. Neighbouring rays often count or fail to count together, for example behind one corner, so fewer than n of them speak for themselves. How many fewer has not been measured.
+
+Two tests drive the real matcher through a bare corridor, once from the wheels and once from the previous motion. They allow at most 5 % of the scans to keep the match from the last pose. Over 100 seeds of the noise, the greatest number was 1 of 101 scans from the wheels and 1 of 251 from the previous motion. With the lower spread alone as the rule, the least number was 47 and 66 (all measured). The bound lies between the two.
+
+### Distance lost in corridors, compared with release 1.0.0
+
+In some kinds of corridor drive, this version reports a distance that is more than 10 % off more often than release 1.0.0 does. This part gives the figures. The comparison was made with an earlier form of this version, before the rule for the last ray before a gap and the rules for a covered sensor had their present form. The cause of these losses is not known.
+
+Both versions went through the same simulated drives (all figures of this part are measured). The corridors were straight, with a sensor of 360 rays, a range of 20 m and a range noise of 0.01, 0.03 or 0.10 m. In one family no end of the corridor was ever in range. The second family was the same, with one niche in each long wall near the start, 1 m wide and 0.3 m deep. The third had corridors of 15 to 40 m. The sensor saw 360 or 270 degrees and looked ahead or back. The matches started from the previous motion, from exact wheels, or from wheels whose steps are 5 % too long. This makes 36 kinds of drive, with 108 or 288 drives each and 6048 in all. In such corridors the scans say little about the position along the corridor, so many drives fail with both versions.
+
+The rule was set before the drives were run. A kind counts as worse when more of its drives fail, or when its median error is higher, by more than two standard errors over the paired drives and by more than a least size. Eight kinds and one group of kinds, where a loss was most likely, had a test of their own, and none of them was worse. Of the other 28 kinds, three were worse. The rule allowed two, because chance alone gives three or more in only 2.1 % of the cases. So the earlier form did not pass.
+
+The three kinds have the niches and a start from the wheels. Each has 108 drives, and the brackets are 95 % intervals of the change that the earlier form brought.
+
+| Drive | Drives more than 10 % off, release 1.0.0 | Earlier form | Change in points | Present form |
+| --- | --- | --- | --- | --- |
+| 270 degrees, looking back, exact wheels | 92 | 99 | +6.5 (0.9 to 12.0) | 98 |
+| 270 degrees, looking back, wheels 5 % too long | 89 | 96 | +6.5 (0.0 to 13.9) | 95 |
+| 360 degrees, looking ahead, wheels 5 % too long | 67 | 79 | +11.1 (1.9 to 20.4) | 80 |
+
+Over all 6048 drives, 2883 were more than 10 % off with release 1.0.0, 2906 with the earlier form and 2900 with the present form. By the rule above, the present form is worse than release 1.0.0 in the last two of the three kinds. These drives had been used once already when the present form went through them, so its figures are no second test.
 
 ### Why the shipped file starts from the previous motion
 
@@ -534,6 +719,8 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 - A thin post that one ray meets gives a jump on both sides of that ray in the virtual scan. The rule for the slopes does not cut these jumps, because each excuses the other (derived).
 - A match with one to three measured rays returns a pose, although so few rays cannot fix it. Such a result has no covariance.
 - Turning on the spot in small rooms: each match turns a little too far, and the errors add up over many turns. The comparison of the starts gives the figures.
+- A sensor that sees less than the whole turn can lose its path when something covers it for one scan. It can also lose its path in an open yard, and along a bare wall. The part on [the keyframes](#which-scan-can-be-the-keyframe) gives the figures.
+- A sensor that sees the whole turn loses its position when one bare straight wall is all that lies in its range. It goes wrong faster there than with release 1.0.0. The same part gives the figures.
 - Without noise and along parallel walls, a match returns the pose at which its stages began.
 - The library does not mark a result that lies on the bounds. The node does, and the part on [results on the bounds](#results-on-the-bounds) says what its warning is worth.
 

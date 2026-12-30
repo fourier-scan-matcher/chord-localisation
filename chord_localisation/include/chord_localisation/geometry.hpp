@@ -22,6 +22,7 @@
 #define CHORD_LOCALISATION_GEOMETRY_HPP
 
 #include <cstddef>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -31,6 +32,15 @@ namespace chord_localisation
 /** @brief The standard deviation of Gaussian noise over the median of its
  * absolute value. */
 inline constexpr double median_to_deviation = 1.4826;
+
+/** @brief The deviation of the difference between two ranges with independent
+ * noise, in deviations of one range. */
+inline constexpr double change_deviations = std::numbers::sqrt2;
+
+/** @brief How far a ray may pass beyond the end of an edge and still meet it,
+ * as a share of the length of the edge. It also covers the rounding error of a
+ * range, as a share of the range. */
+inline constexpr double edge_tolerance = 1e-12;
 
 /** @brief A position in metres and a heading in radians, in the world frame. */
 struct Pose
@@ -132,7 +142,7 @@ void castScan(const Pose& pose, const Reference& reference,
  * shows on it and to every wall that lies at most the margin nearer. A wall
  * that is nearer than that counts as a false edge, because another reference
  * shows free space there. A reference that the pose lies outside of takes no
- * part, also when it is the first one or has one-sided walls.
+ * part, as `isInsideOneOfSeveral` says, also when it is the first one.
  *
  * @param[in]  pose       The pose of the sensor.
  * @param[in]  references The references, all in one frame. There is at least
@@ -148,8 +158,23 @@ void castScan(const Pose& pose, std::span<const Reference> references,
   JumpEdges jump_edges = JumpEdges::unseen);
 
 /** @brief Returns whether the position of a pose lies inside a reference. None
- * lies inside a reference with no vertex. */
+ * lies inside a reference with no vertex. A position that equals a vertex of a
+ * reference with one-sided walls lies inside, so the place where an earlier
+ * scan was taken lies inside its ring. */
 bool isInside(const Pose& pose, const Reference& reference);
+
+/**
+ * @brief Returns whether the position of a pose lies inside a reference that is
+ * one of several.
+ *
+ * It lies inside a ring when it lies inside the end-points of the ring, with a
+ * straight edge across every gap. The part of a blind sector up to that edge
+ * then counts as inside. For a map it is the answer of `isInside`.
+ *
+ * @remark A match against several rings takes no pose outside the first one,
+ * while a match against one ring with a gap does.
+ */
+bool isInsideOneOfSeveral(const Pose& pose, const Reference& reference);
 
 /** @brief Returns whether a reference has a wall, which is an edge between two
  * vertices that is neither a gap nor a jump. */

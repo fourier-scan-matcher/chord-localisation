@@ -830,6 +830,13 @@ void Interface::declareParameters()
   declare("keyframe_angle", odometry.keyframe_angle_rad,
     "Odometry mode. A scan turned this far from the keyframe becomes the new "
     "one, in radians.");
+  declare("keyframe_overlap", odometry.keyframe_overlap,
+    "Odometry mode. A scan becomes the new keyframe when a lower share of its "
+    "rays with a range counts in its match. 0 switches this rule off.");
+  declare("keyframe_seen_share", odometry.keyframe_seen_share,
+    "Odometry mode. The first keyframe has a range on at least this share of "
+    "the rays of the sensor, or ranges on all sides of it. 0 switches this "
+    "rule off.");
   declare("start_from_previous_motion", odometry.start_from_previous_motion,
     "Odometry mode. Starts a match where the previous motion leads when it is "
     "continued, and not at the keyframe.");
@@ -1170,10 +1177,14 @@ OdometrySettings Interface::readOdometrySettings() const
   OdometrySettings settings;
   settings.keyframe_distance_m = readNotNegative("keyframe_distance");
   settings.keyframe_angle_rad = readNotNegative("keyframe_angle");
+  settings.keyframe_overlap = readShare("keyframe_overlap");
+  settings.keyframe_seen_share = readShare("keyframe_seen_share");
   settings.start_from_previous_motion =
     get_parameter("start_from_previous_motion").as_bool();
   settings.start_from_wheel_odometry =
     get_parameter("start_from_wheel_odometry").as_bool();
+  settings.match_reach_m = readNotNegative("xy_bound");
+  settings.match_reach_rad = readNotNegative("t_bound");
   settings.max_speed_m_s = readNotNegative("max_speed");
   settings.max_turn_rate_rad_s = readNotNegative("max_turn_rate");
   return settings;
@@ -1222,6 +1233,16 @@ rclcpp::QoS Interface::readScanQos() const
       "\"" + reliability + "\"");
   }
   return reliability == "best_effort" ? qos.best_effort() : qos.reliable();
+}
+
+double Interface::readShare(const std::string& name) const
+{
+  const double value = get_parameter(name).as_double();
+  if (!(value >= 0.0 && value <= 1.0))
+  {
+    refuse(std::format("{} must be between 0 and 1, got {}", name, value));
+  }
+  return value;
 }
 
 std::size_t Interface::readSizeOfScan() const
@@ -1341,9 +1362,11 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
   }
 
   const rclcpp::Time stamp(scan->header.stamp);
+  scan_matches_.clear();
   const Clock::time_point match_start = Clock::now();
   const std::optional<Pose> matched = odometry_->process(
-    {stamp.seconds(), laid_out.ranges, wheel_pose});
+    {stamp.seconds(), laid_out.ranges, wheel_pose, laid_out.rays_in_view,
+      seesWholeTurn(sensor_scan, estimate_settings_.widest_bridge_rad)});
   const double execution_time = secondsSince(match_start);
 
   const double scan_interval = (stamp - previous_stamp_).seconds();
@@ -1373,26 +1396,44 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
       milliseconds_per_second * execution_time,
       milliseconds_per_second * scan_interval, ray_count);
   }
-  warnOfRestarts(*last_match_);
+  const StartedMatch& kept = odometry_->keptSecondMatch() ?
+    scan_matches_.back() : scan_matches_.front();
+  warnOfRestarts(*kept.estimate);
   warnOfBound(
-    boundRemarkOf(last_start_, last_match_->pose, estimate_settings_));
+    boundRemarkOf(kept.start, kept.estimate->pose, estimate_settings_));
+  if (std::isinf(kept.matched->spread_m))
+  {
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
+      "Fewer than half of the rays of this scan with a range met a wall that "
+      "the keyframe saw, so the published pose may be wrong");
+  }
   if (odometry_->leftWheelsOut())
   {
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
-      "A match that started from the motion of the wheel odometry had no "
-      "result, so this scan was matched from the last pose instead. What the "
-      "sensor moved beyond xy_bound since the scan before is lost");
+      "The match that started from the motion of the wheel odometry had no "
+      "result, was faster than the limits or fitted worse, so this scan was "
+      "matched from the last pose instead. What the sensor moved beyond "
+      "xy_bound since the scan before is lost");
+  }
+  if (odometry_->leftPreviousMotionOut())
+  {
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
+      "The match that started from the previous motion was faster than the "
+      "limits or fitted worse, so this scan was matched from the last pose "
+      "instead. What the sensor moved beyond xy_bound since the scan before "
+      "is lost");
   }
 
   const Pose sensor = compose(*matched, inverseOf(scan_on_sensor));
   const Pose increment = between(previous_sensor_, sensor);
-  const double keyframe_heading = matched->heading - last_match_->pose.heading;
+  const double keyframe_heading = matched->heading -
+    kept.estimate->pose.heading;
   accumulated_ = compose(accumulated_, increment);
   const MatchResult result{
     increment,
     accumulated_,
-    last_match_->covariance ?
-      turnedCovariance(*last_match_->covariance,
+    kept.estimate->covariance ?
+      turnedCovariance(*kept.estimate->covariance,
         keyframe_heading - previous_sensor_.heading) :
       covarianceOfBounds(estimate_settings_)};
 
@@ -1602,13 +1643,21 @@ void Interface::setUpOdometry()
       const std::vector<Keyframe>& keyframes, const Pose& start)
     {
       const Keyframe& keyframe = keyframes.front();
-      last_start_ = start;
-      last_match_ = match(scan, scanToReference(keyframe.scan, keyframe.pose,
-        estimate_settings_), start);
-      return last_match_ ? std::optional<Pose>(last_match_->pose) :
-        std::nullopt;
+      const Reference ring =
+        scanToReference(keyframe.scan, keyframe.pose, estimate_settings_);
+      StartedMatch& started =
+        scan_matches_.emplace_back(start, match(scan, ring, start));
+      if (started.estimate)
+      {
+        started.matched = matchedPoseOf(scan, *started.estimate,
+          !isInside(start, ring), estimate_settings_);
+      }
+      return started.matched;
     },
-    goesAroundSensor);
+    [this](const std::vector<double>& scan)
+    {
+      return hasWall(scanToReference(scan, {}, estimate_settings_));
+    });
 
   base_frame_id_ = get_parameter("base_frame_id").as_string();
   lo_frame_id_ = get_parameter("lo_frame_id").as_string();
@@ -1707,9 +1756,10 @@ void Interface::warnOfNoPose(const NoPose reason)
       return;
     case NoPose::unfit_first_scan:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
-        "The first scan sees too little of a turn. Its end-points do not go "
-        "around the sensor, so no scan can be matched against it; waiting for "
-        "one that sees more");
+        "The first scan cannot be the keyframe, because it has no two "
+        "neighbouring rays with a range on the same wall or because it sees "
+        "less than keyframe_seen_share of the rays of the sensor; waiting for "
+        "one that can");
       return;
     case NoPose::no_match:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
@@ -1731,7 +1781,8 @@ void Interface::warnOfRestarts(const Estimate& estimate)
   {
     RCLCPP_WARN(get_logger(),
       "The published pose fails the acceptance test after %zu restarts. It is "
-      "the one that fits best", estimate.restarts);
+      "the one that fits best of all the starts of its match",
+      estimate.restarts);
   }
   else if (estimate.restarts > 0)
   {

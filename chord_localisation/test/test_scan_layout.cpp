@@ -126,6 +126,42 @@ TEST(ScanLayout, RaysOutsideTheFieldOfViewAreMissing)
     -half_view_rad, raySpacing(ray_count), narrow_ray_count), ray_count);
 }
 
+/** @brief The rays in view are the laid-out rays to which a ray of the scan
+ * goes, whether it has a range or not, wherever the scan begins. */
+TEST(ScanLayout, RaysInViewAreThoseOfTheSensor)
+{
+  SensorScan without_ranges =
+    numberedScan(0.0, raySpacing(ray_count), narrow_ray_count);
+  std::ranges::fill(without_ranges.ranges, infinity);
+  const SensorScan whole =
+    numberedScan(-pi, raySpacing(ray_count), ray_count);
+
+  EXPECT_EQ(layOutScan(without_ranges, ray_count).rays_in_view,
+    narrow_ray_count);
+  EXPECT_EQ(layOutScan(whole, ray_count).rays_in_view, ray_count);
+  EXPECT_EQ(layOutScan(whole, ray_count / 2).rays_in_view, ray_count / 2);
+}
+
+/** @brief A sensor sees the whole turn when the angle that its rays leave out
+ * is no wider than the widest bridge. With 0.09 rad and a ray at each degree, 5
+ * degrees may be left out and 6 may not. A turn of few rays is whole with any
+ * bridge. */
+TEST(ScanLayout, SensorSeesTheWholeTurnWhenABridgeClosesIt)
+{
+  const double widest_bridge_rad = 0.09;
+  const double spacing_rad = raySpacing(ray_count);
+
+  EXPECT_TRUE(seesWholeTurn(
+    numberedScan(-pi, spacing_rad, ray_count), widest_bridge_rad));
+  EXPECT_TRUE(seesWholeTurn(
+    numberedScan(pi, -spacing_rad, ray_count - 1), widest_bridge_rad));
+  EXPECT_TRUE(seesWholeTurn(
+    numberedScan(-pi, spacing_rad, ray_count - 4), widest_bridge_rad));
+  EXPECT_FALSE(seesWholeTurn(
+    numberedScan(-pi, spacing_rad, ray_count - 5), widest_bridge_rad));
+  EXPECT_TRUE(seesWholeTurn(numberedScan(-pi, raySpacing(10), 10), 0.0));
+}
+
 /**
  * @brief A scan whose rays point between those of a turn from straight behind
  * keeps every ray, and the turn of the layout says how far off they point.

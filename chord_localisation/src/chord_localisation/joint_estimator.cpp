@@ -92,8 +92,11 @@ Pose clampToBounds(const Pose& pose, const Pose& centre,
 bool isAllowed(const Pose& pose, std::span<const Reference> references)
 {
   const Reference& first = references.front();
-  const bool may_lie_outside =
-    references.size() == 1 && first.one_sided && !first.gaps.empty();
+  if (references.size() > 1)
+  {
+    return isInsideOneOfSeveral(pose, first);
+  }
+  const bool may_lie_outside = first.one_sided && !first.gaps.empty();
   return may_lie_outside || isInside(pose, first);
 }
 

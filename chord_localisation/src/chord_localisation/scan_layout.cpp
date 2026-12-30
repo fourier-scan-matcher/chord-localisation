@@ -20,6 +20,7 @@
 
 #include "chord_localisation/scan_layout.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -94,6 +95,8 @@ WholeTurnScan layOutScan(const SensorScan& scan, std::size_t ray_count)
     distances[nearest.ray] = nearest.distance;
     laid_out.ranges[nearest.ray] = is_valid ? range : none;
   }
+  laid_out.rays_in_view = static_cast<std::size_t>(std::ranges::count_if(
+    distances, [](double distance) { return distance < none; }));
   return laid_out;
 }
 
@@ -121,6 +124,16 @@ std::size_t raysPerTurn(double spacing_rad)
 bool spansMoreThanATurn(const SensorScan& scan)
 {
   return scan.ranges.size() > raysPerTurn(scan.spacing_rad) + 1;
+}
+
+/** @details Two neighbouring rays are never a gap, whatever their angle is. */
+bool seesWholeTurn(const SensorScan& scan, double widest_bridge_rad)
+{
+  const double covered_rad =
+    (static_cast<double>(scan.ranges.size()) - 1.0) *
+    std::abs(scan.spacing_rad);
+  return scan.ranges.size() >= raysPerTurn(scan.spacing_rad) ||
+    whole_turn_rad - covered_rad <= widest_bridge_rad;
 }
 
 bool goesAroundSensor(std::span<const double> ranges)

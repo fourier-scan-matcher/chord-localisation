@@ -20,8 +20,13 @@
 
 #include "chord_localisation/odometry.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
+
+#include "chord_localisation/joint_estimator.hpp"
+#include "chord_localisation/scan_layout.hpp"
 
 namespace chord_localisation
 {
@@ -68,6 +73,16 @@ Pose scaledMotion(const Pose& motion, double ratio)
     turn};
 }
 
+/** @brief Returns the median of values, of which there is at least one, and
+ * reorders them. Of an even number of values it is the lower middle one, so it
+ * is finite when half of them are. */
+double lowerMedian(std::vector<double>& values)
+{
+  const auto middle = values.begin() + (std::ssize(values) - 1) / 2;
+  std::ranges::nth_element(values, middle);
+  return *middle;
+}
+
 }  // namespace
 
 Pose compose(const Pose& pose, const Pose& motion)
@@ -92,6 +107,59 @@ Pose between(const Pose& from, const Pose& to)
     wrapAngle(to.heading - from.heading)};
 }
 
+MatchedPose::MatchedPose(const Pose& matched)
+: pose(matched)
+{
+}
+
+/** @details A ray that does not count is infinite in the scan of the estimate,
+ * and so is its range difference. */
+MatchedPose matchedPoseOf(std::span<const double> scan,
+  const Estimate& estimate, bool starts_outside, const Parameters& parameters)
+{
+  std::vector<double> differences_m;
+  std::size_t counted = 0;
+  for (std::size_t ray = 0; ray < scan.size(); ++ray)
+  {
+    if (!isMissing(scan[ray]))
+    {
+      differences_m.push_back(std::abs(scan[ray] - estimate.scan[ray]));
+      counted += isMissing(estimate.scan[ray]) ? 0 : 1;
+    }
+  }
+  const double measured = static_cast<double>(differences_m.size());
+  const double limit = parameters.limit_deviations / std::sqrt(measured);
+
+  MatchedPose matched = estimate.pose;
+  matched.overlap = static_cast<double>(counted) / measured;
+  matched.overlap_margin =
+    limit * std::sqrt(matched.overlap * (1.0 - matched.overlap));
+  matched.spread_m = lowerMedian(differences_m);
+  matched.starts_outside = starts_outside;
+  if (std::isfinite(matched.spread_m))
+  {
+    std::ranges::transform(differences_m, differences_m.begin(),
+      [&matched](double difference_m)
+      {
+        return std::abs(difference_m - matched.spread_m);
+      });
+    matched.spread_margin_m =
+      limit * median_to_deviation * lowerMedian(differences_m);
+  }
+  return matched;
+}
+
+bool isBetterFit(const MatchedPose& match, const MatchedPose& other)
+{
+  if (std::isinf(match.spread_m) && std::isinf(other.spread_m))
+  {
+    return match.overlap - other.overlap >
+      std::hypot(match.overlap_margin, other.overlap_margin);
+  }
+  return other.spread_m - match.spread_m >
+    std::hypot(match.spread_margin_m, other.spread_margin_m);
+}
+
 Odometry::Odometry(const OdometrySettings& settings, KeyframeMatch match,
   KeyframeCheck can_be_keyframe)
 : settings_(settings),
@@ -102,10 +170,12 @@ Odometry::Odometry(const OdometrySettings& settings, KeyframeMatch match,
 
 std::optional<Pose> Odometry::process(const StampedScan& scan)
 {
+  kept_second_match_ = false;
+  left_previous_motion_out_ = false;
   left_wheels_out_ = false;
   if (keyframes_.empty())
   {
-    if (!can_be_keyframe_(scan.ranges))
+    if (!canBeFirstKeyframe(scan))
     {
       reason_for_no_pose_ = NoPose::unfit_first_scan;
       return std::nullopt;
@@ -119,30 +189,45 @@ std::optional<Pose> Odometry::process(const StampedScan& scan)
 
   const std::optional<double> elapsed_s = scan.stamp_s > last_stamp_s_ ?
     std::optional<double>(scan.stamp_s - last_stamp_s_) : std::nullopt;
-  const std::optional<Pose> first_match =
-    match_(scan.ranges, keyframesFromNewest(), startOf(scan, elapsed_s));
-  const bool leaves_wheels_out =
-    !first_match && elapsed_s && hasWheelMotion(scan);
-  const std::optional<Pose> matched = leaves_wheels_out ?
+  const Pose start = startOf(scan, elapsed_s);
+  const std::optional<MatchedPose> first_match =
+    match_(scan.ranges, keyframesFromNewest(), start);
+  const bool starts_from_wheels = elapsed_s && hasWheelMotion(scan);
+  const bool starts_from_motion = starts_from_wheels ||
+    (elapsed_s && settings_.start_from_previous_motion && previous_motion_);
+  const bool needs_second_match = first_match ?
+    starts_from_motion && first_match->starts_outside : starts_from_wheels;
+  const std::optional<MatchedPose> second_match = needs_second_match ?
     match_(scan.ranges, keyframesFromNewest(), lastPoseFromKeyframe()) :
-    first_match;
-  if (!matched)
+    std::nullopt;
+  if (!first_match && !second_match)
   {
     forgetMotion();
     reason_for_no_pose_ = NoPose::no_match;
     return std::nullopt;
   }
 
-  const Pose pose = compose(keyframes_.front().pose, *matched);
-  const Pose motion = between(last_pose_, pose);
-  if (elapsed_s && !isPlausible(motion, *elapsed_s))
+  const bool is_first_usable = isUsable(first_match, elapsed_s);
+  const bool is_second_usable = isUsable(second_match, elapsed_s);
+  if (!is_first_usable && !is_second_usable)
   {
     reason_for_no_pose_ = NoPose::too_fast;
     return std::nullopt;
   }
 
+  const bool keeps_second_match = is_second_usable &&
+    (!is_first_usable || isBetterFit(*second_match, *first_match));
+  const std::optional<MatchedPose>& matched =
+    keeps_second_match ? second_match : first_match;
+  const Pose pose = compose(keyframes_.front().pose, matched->pose);
+  const Pose motion = between(last_pose_, pose);
+  const bool leaves_motion_out = keeps_second_match &&
+    (!first_match || !isWithinReach(start, matched->pose));
+
   reason_for_no_pose_ = std::nullopt;
-  left_wheels_out_ = leaves_wheels_out;
+  kept_second_match_ = keeps_second_match;
+  left_previous_motion_out_ = leaves_motion_out && !starts_from_wheels;
+  left_wheels_out_ = leaves_motion_out && starts_from_wheels;
   last_pose_ = pose;
   previous_motion_ = elapsed_s ?
     std::optional<TimedMotion>({motion, *elapsed_s}) : std::nullopt;
@@ -150,9 +235,14 @@ std::optional<Pose> Odometry::process(const StampedScan& scan)
   last_wheel_pose_ = scan.wheel_pose;
 
   const bool is_far_from_keyframe =
-    std::hypot(matched->x, matched->y) >= settings_.keyframe_distance_m ||
-    std::abs(wrapAngle(matched->heading)) >= settings_.keyframe_angle_rad;
-  if (is_far_from_keyframe && can_be_keyframe_(scan.ranges))
+    std::hypot(matched->pose.x, matched->pose.y) >=
+      settings_.keyframe_distance_m ||
+    std::abs(wrapAngle(matched->pose.heading)) >=
+      settings_.keyframe_angle_rad;
+  const bool overlaps_too_little =
+    matched->overlap < settings_.keyframe_overlap;
+  if ((is_far_from_keyframe || overlaps_too_little) &&
+    canReplaceKeyframe(scan))
   {
     addKeyframe(scan.ranges, pose);
   }
@@ -162,6 +252,16 @@ std::optional<Pose> Odometry::process(const StampedScan& scan)
 void Odometry::forgetMotion()
 {
   previous_motion_ = std::nullopt;
+}
+
+bool Odometry::keptSecondMatch() const
+{
+  return kept_second_match_;
+}
+
+bool Odometry::leftPreviousMotionOut() const
+{
+  return left_previous_motion_out_;
 }
 
 bool Odometry::leftWheelsOut() const
@@ -181,6 +281,24 @@ void Odometry::addKeyframe(const std::vector<double>& scan, const Pose& pose)
   {
     keyframes_.pop_back();
   }
+}
+
+bool Odometry::canBeFirstKeyframe(const StampedScan& scan) const
+{
+  const std::size_t rays_in_view =
+    scan.rays_in_view > 0 ? scan.rays_in_view : scan.ranges.size();
+  const auto missing = std::ranges::count_if(scan.ranges, isMissing);
+  const double seen = static_cast<double>(std::ssize(scan.ranges) - missing);
+  const double least =
+    settings_.keyframe_seen_share * static_cast<double>(rays_in_view);
+  return can_be_keyframe_(scan.ranges) &&
+    (seen >= least || goesAroundSensor(scan.ranges));
+}
+
+bool Odometry::canReplaceKeyframe(const StampedScan& scan) const
+{
+  return can_be_keyframe_(scan.ranges) &&
+    (!scan.sees_whole_turn || goesAroundSensor(scan.ranges));
 }
 
 std::vector<Keyframe> Odometry::keyframesFromNewest() const
@@ -233,6 +351,22 @@ bool Odometry::isPlausible(const Pose& motion, double elapsed_s) const
   const bool turns_too_fast = settings_.max_turn_rate_rad_s > 0.0 &&
     std::abs(motion.heading) > settings_.max_turn_rate_rad_s * elapsed_s;
   return !is_too_fast && !turns_too_fast;
+}
+
+bool Odometry::isUsable(const std::optional<MatchedPose>& match,
+  const std::optional<double>& elapsed_s) const
+{
+  return match && (!elapsed_s || isPlausible(
+    between(last_pose_, compose(keyframes_.front().pose, match->pose)),
+    *elapsed_s));
+}
+
+bool Odometry::isWithinReach(const Pose& start, const Pose& pose) const
+{
+  return std::abs(pose.x - start.x) <= settings_.match_reach_m &&
+    std::abs(pose.y - start.y) <= settings_.match_reach_m &&
+    std::abs(wrapAngle(pose.heading - start.heading)) <=
+      settings_.match_reach_rad;
 }
 
 }  // namespace chord_localisation

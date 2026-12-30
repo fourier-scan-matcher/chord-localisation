@@ -73,7 +73,8 @@ ROUNDING = 1e-6
 STEP_TOLERANCE = 0.01
 TURN_TOLERANCE = 0.01
 NARROW_RAYS = 271
-NARROW_FIRST_ANGLE = -math.pi * (NARROW_RAYS - 1) / SCAN_SIZE
+NARROW_FIELD_OF_VIEW = 2.0 * math.pi * (NARROW_RAYS - 1) / SCAN_SIZE
+NARROW_FIRST_ANGLE = -NARROW_FIELD_OF_VIEW / 2.0
 SETTLE = 1.5
 SERVICE_TIMEOUT = 20.0
 
@@ -266,6 +267,29 @@ def build_scan(stamp, pose, size=SCAN_SIZE, pillar=None):
     return scan_message(stamp, ranges, size)
 
 
+def narrow_room_scan(pose, field_of_view, pillar=None):
+    """
+    Return the ranges that a laser with a field of view sees in the room.
+
+    The field of view is centred on the heading, and a ray lies at each of its
+    two ends.
+    """
+    rays = round(field_of_view * SCAN_SIZE / (2.0 * math.pi)) + 1
+    return room_scan(*pose, pillar=pillar,
+                     first_angle=-field_of_view / 2.0)[:rays]
+
+
+def build_narrow_scan(stamp, pose, field_of_view, pillar=None):
+    """
+    Return a noisy LaserScan of a laser with a field of view in the room.
+
+    The noise differs from scan to scan, and it is the same in every run.
+    """
+    ranges = noisy(narrow_room_scan(pose, field_of_view, pillar),
+                   seed=str((stamp, pose)))
+    return scan_message(stamp, ranges, first_angle=-field_of_view / 2.0)
+
+
 def upside_down(ranges, first_angle=-math.pi):
     """
     Return a whole turn scan as the same laser reports it mounted upside down.
@@ -375,6 +399,24 @@ class NodeHarness(Node):
                     for subscription in self.subscriptions), timeout), \
             'the node and its driver never found each other'
 
+    def wait_for_subscriber(self, publisher, node_name, timeout=20.0):
+        """
+        Block until a node receives what a publisher sends.
+
+        Other nodes may read the same topic, so a peer of the publisher can be
+        one of them. The node has to be among the subscribers of the topic, and
+        the publisher has to have found all of them.
+        """
+        def is_heard():
+            names = [subscriber.node_name for subscriber in
+                     self.get_subscriptions_info_by_topic(
+                         publisher.topic_name)]
+            return (node_name in names
+                    and publisher.get_subscription_count() >= len(names))
+
+        assert self.spin_until(is_heard, timeout), \
+            '%s never subscribed to %s' % (node_name, publisher.topic_name)
+
 
 class Harness(NodeHarness):
     """Drives a node in odometry mode and collects everything it publishes."""
@@ -383,6 +425,7 @@ class Harness(NodeHarness):
         super().__init__(node_name, ('start', 'stop',
                                      'clear_estimated_trajectory',
                                      'set_initial_pose'))
+        self.node_name = node_name
 
         self.odometry = []
         self.poses = []
@@ -432,6 +475,7 @@ class Harness(NodeHarness):
 
     def wait_for_connection(self):
         """Block until scans reach the node and its answers come back."""
+        self.wait_for_subscriber(self.scan_publisher, self.node_name)
         self.wait_for_peers([self.scan_publisher])
 
 

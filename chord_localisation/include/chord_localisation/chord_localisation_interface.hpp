@@ -109,6 +109,16 @@ class Interface : public rclcpp::Node
   /** @brief What one matched scan of odometry mode yields. */
   struct MatchResult;
 
+  /** @brief A match against the keyframe, with the pose at which it started and
+   * its result as the odometry takes it. The poses are in the frame of the
+   * keyframe. */
+  struct StartedMatch
+  {
+    Pose start;
+    std::optional<Estimate> estimate;
+    std::optional<MatchedPose> matched;
+  };
+
   void clearTrajectory(
     const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
     std::shared_ptr<std_srvs::srv::Trigger::Response> response);
@@ -225,6 +235,10 @@ class Interface : public rclcpp::Node
    * and refuses to start on a reliability with another name. */
   rclcpp::QoS readScanQos() const;
 
+  /** @brief Returns the value of a parameter, and refuses to start when it is
+   * below 0, above 1 or not finite. */
+  double readShare(const std::string& name) const;
+
   /** @brief Returns the number of rays that a scan is matched at, or 0 for that
    * of the scan itself. It refuses to start on another value below the least
    * number that the schedule allows or above the most that the library
@@ -333,10 +347,9 @@ class Interface : public rclcpp::Node
   std::unique_ptr<Odometry> odometry_;
   bool start_from_wheel_odometry_{};
 
-  /** @brief The result of the latest match and the pose at which that match
-   * started, in the frame of the keyframe. */
-  std::optional<Estimate> last_match_;
-  Pose last_start_{};
+  /** @brief The matches of the latest scan, in the order in which they were
+   * made. */
+  std::vector<StartedMatch> scan_matches_;
 
   /** @brief The pose of the sensor at the last scan that was not refused, in
    * the frame in which `odometry_` gives its poses. */

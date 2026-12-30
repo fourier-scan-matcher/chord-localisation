@@ -29,6 +29,7 @@
 #include <numbers>
 #include <ranges>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "chord_localisation/joint_estimator.hpp"
@@ -49,10 +50,6 @@ constexpr std::array arctangent_coefficients{0.0028662257, -0.0161657367,
   0.0429096138, -0.0752896400, 0.1065626393, -0.1420889944, 0.1999355085,
   -0.3333314528, 1.0};
 
-/** @brief How far a ray may pass beyond the end of an edge and still meet it,
- * as a share of the length of the edge. */
-constexpr double edge_tolerance = 1e-12;
-
 /** @brief The range of a ray that meets no edge. */
 constexpr double no_range = std::numeric_limits<double>::infinity();
 
@@ -63,10 +60,6 @@ constexpr std::size_t rays_of_a_jump = 4;
 /** @brief The deviation of the second difference of three ranges with
  * independent noise, in deviations of one range. */
 const double second_difference_deviations = std::sqrt(6.0);
-
-/** @brief The deviation of the change between two such ranges, in the same
- * unit. */
-constexpr double change_deviations = std::numbers::sqrt2;
 
 /** @brief How far the span of an edge is widened at both ends, in rays. It
  * covers the error of the bearings for scans of up to 3e5 rays. */
@@ -435,7 +428,7 @@ void castScan(const Pose& pose, std::span<const Reference> references,
   std::vector<double> farthest(ray_count, 0.0);
   for (std::size_t j = 0; j < references.size(); ++j)
   {
-    if (!isInside(pose, references[j]))
+    if (!isInsideOneOfSeveral(pose, references[j]))
     {
       continue;
     }
@@ -470,17 +463,48 @@ void castScan(const Pose& pose, std::span<const Reference> references,
 }
 
 /** @details A position lies inside when an odd number of edges crosses the
- * line from it along x. */
+ * line from it along x. On a vertex the rounding would decide that count. The
+ * place of a sensor is a vertex of its ring, so for a ring equal coordinates
+ * decide there, without a tolerance. */
 bool isInside(const Pose& pose, const Reference& reference)
 {
   const Polygon& outline = reference.outline;
   bool inside = false;
+  bool is_vertex = false;
   visitEdges(outline.size(), reference.ring_starts,
     [&](std::size_t tail, std::size_t head)
     {
       inside ^= crossesLineFrom(pose, outline[tail], outline[head]);
+      is_vertex |=
+        (outline[head].x == pose.x) & (outline[head].y == pose.y);
     });
-  return inside;
+  return inside || (reference.one_sided && is_vertex);
+}
+
+/** @details The gaps of a ring come in pairs, one before and one after a vertex
+ * at which its sensor stands. The rule leaves these vertices out. */
+bool isInsideOneOfSeveral(const Pose& pose, const Reference& reference)
+{
+  if (!reference.one_sided)
+  {
+    return isInside(pose, reference);
+  }
+  Polygon closed;
+  auto gap = reference.gaps.begin();
+  for (std::size_t vertex = 0; vertex < reference.outline.size(); ++vertex)
+  {
+    gap = std::find_if(gap, reference.gaps.end(),
+      [vertex](std::size_t head) { return head >= vertex; });
+    const bool is_sensor = std::distance(gap, reference.gaps.end()) > 1 &&
+      *gap == vertex && *std::next(gap) == vertex + 1;
+    if (is_sensor)
+    {
+      std::advance(gap, 2);
+      continue;
+    }
+    closed.push_back(reference.outline[vertex]);
+  }
+  return isInside(pose, {closed});
 }
 
 /** @details The edge of a ring of one vertex joins that vertex to itself, so it
@@ -522,15 +546,23 @@ Polygon scanToPolygon(std::span<const double> ranges, const Pose& pose)
   return polygon;
 }
 
+/** @details The walk over the rays counts the spacings since the last measured
+ * ray. The jumps come named by the measured rays, and are named anew by the
+ * vertices, because a sensor that is a vertex shifts the end-points after it.
+ * No wall ends at that vertex, because both its edges are gaps. */
 Reference scanToReference(std::span<const double> ranges, const Pose& pose,
   const Parameters& parameters)
 {
-  Reference reference{scanToPolygon(ranges, pose)};
+  const Polygon end_points = scanToPolygon(ranges, pose);
+  const std::vector<std::size_t> jumps =
+    jumpsOf(ranges, parameters.limit_deviations);
+  Reference reference{};
   const double spacing_rad = turn_rad / static_cast<double>(ranges.size());
   const auto backwards = ranges | std::views::reverse;
   std::ptrdiff_t spacings =
     std::ranges::find_if_not(backwards, isMissing) - backwards.begin();
-  std::size_t vertex = 0;
+  auto end_point = end_points.begin();
+  auto jump = jumps.begin();
   for (const double range : ranges)
   {
     ++spacings;
@@ -538,16 +570,26 @@ Reference scanToReference(std::span<const double> ranges, const Pose& pose,
     {
       continue;
     }
-    if (spacings > 1 &&
+    const bool is_gap = spacings > 1 &&
       static_cast<double>(spacings) * spacing_rad >
-        parameters.widest_bridge_rad)
+        parameters.widest_bridge_rad;
+    if (is_gap)
     {
-      reference.gaps.push_back(vertex);
+      const std::size_t sensor = reference.outline.size();
+      reference.outline.push_back({pose.x, pose.y});
+      reference.gaps.push_back(sensor);
+      reference.gaps.push_back(sensor + 1);
     }
+    const std::ptrdiff_t measured_ray = end_point - end_points.begin();
+    if (jump != jumps.end() && std::cmp_equal(*jump, measured_ray))
+    {
+      reference.jumps.push_back(reference.outline.size());
+      ++jump;
+    }
+    reference.outline.push_back(*end_point);
+    ++end_point;
     spacings = 0;
-    ++vertex;
   }
-  reference.jumps = jumpsOf(ranges, parameters.limit_deviations);
   reference.one_sided = true;
   return reference;
 }

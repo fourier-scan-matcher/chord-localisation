@@ -231,8 +231,9 @@ class JointEstimator
    * @param[in] scan       A whole-turn scan.
    * @param[in] references The rings of earlier scans, at their poses in one
    * frame. There is at least one. With more than one, the estimate lies inside
-   * the first one, so that is the ring of the latest scan. An initial estimate
-   * outside it has no result, also when the ring has a gap. A reference takes
+   * the first one, as `isInsideOneOfSeveral` says, so that is the ring of the
+   * latest scan. An initial estimate outside it has no result, also when the
+   * ring has a gap. A reference takes
    * no part at a pose outside it. A wall counts on a ray when it lies at most a
    * margin nearer than the farthest wall there. The margin is the limit on the
    * range differences that the search for the heading finds.
@@ -280,8 +281,10 @@ class JointEstimator
  * A run of missing rays gets an edge that counts as a wall when it spans at
  * most `widest_bridge_rad`, from the measured ray before it to the one after
  * it. A wider run leaves a gap, which stops no ray, because the walls of the
- * ring are one-sided. A pose may therefore lie outside a ring with a gap. The
- * edge between two rays is a jump when the range changes by more than
+ * ring are one-sided. A pose may therefore lie outside a ring with a gap. In
+ * every such run the sensor is a vertex of the ring between the two end-points,
+ * so that the ring encloses what the scan saw and nothing else. The edge
+ * between two rays is a jump when the range changes by more than
  * `limit_deviations` robust deviations of the change that the noise of the scan
  * alone gives, beyond the larger change of the same sign beside it.
  *

@@ -9,12 +9,12 @@ This page lists why a scan of odometry mode gets no pose and why a correction of
 A scan gets no pose, and nothing is published for it, in these cases:
 
 - The scan is the first one and becomes the first keyframe.
-- There is no keyframe yet, and the end-points of the scan do not go around the sensor.
+- There is no keyframe yet, and the scan cannot be the first one. It has no two neighbouring rays with a range on the same wall, or it sees too little. [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe) gives the rule.
 - The scan is stamped before zero.
 - Its `angle_min` is not a number, or lies more than two whole turns from zero.
 - Its `angle_increment` gives fewer rays to a whole turn than the schedule needs, which is 130 with the default settings, or more than 300000.
 - It has no usable range.
-- The match started outside the keyframe, or no ray had both a range and a wall to be compared with.
+- The match started outside a keyframe that has no wide run of missing rays, or no ray had both a range and a wall to be compared with.
 - The match moved or turned the sensor faster than `max_speed` or `max_turn_rate`.
 
 In every case but the first, the node logs a warning. The next scan is matched as if the refused scan had not come. After a match that had no result, the node also forgets the previous motion. With the shipped file, the next match then starts at the last pose.

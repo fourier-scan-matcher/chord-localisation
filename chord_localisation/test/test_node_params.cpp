@@ -353,11 +353,27 @@ TEST(NodeParameters, ANegativeBoundIsRefusedInBothModes)
 TEST(NodeParameters, ANegativeThresholdOrLimitIsRefused)
 {
   for (const std::string name :
-    {"keyframe_distance", "keyframe_angle", "max_speed", "max_turn_rate"})
+    {"keyframe_distance", "keyframe_angle", "keyframe_overlap",
+      "keyframe_seen_share", "max_speed", "max_turn_rate"})
   {
     EXPECT_THROW(
       Interface{inOdometryModeWith({rclcpp::Parameter(name, -0.1)})},
       std::invalid_argument) << name;
+  }
+}
+
+/** @brief A share of the rays above 1 is refused in odometry mode, and 1 is
+ * not. */
+TEST(NodeParameters, AShareAboveOneIsRefused)
+{
+  for (const std::string name : {"keyframe_overlap", "keyframe_seen_share"})
+  {
+    EXPECT_THROW(
+      Interface{inOdometryModeWith({rclcpp::Parameter(name, 1.1)})},
+      std::invalid_argument) << name;
+    EXPECT_NO_THROW(
+      startAndStop(inOdometryModeWith({rclcpp::Parameter(name, 1.0)})))
+      << name;
   }
 }
 

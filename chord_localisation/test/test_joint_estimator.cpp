@@ -1570,6 +1570,125 @@ TEST(Match, HasNoResultOutsideFirstOfSeveralRings)
     std::nullopt, {}).has_value());
 }
 
+/** @brief A match against the rings of two earlier scans with a blind sector
+ * has a result when it starts at the place of the first one, at every
+ * heading. */
+TEST(Match, HasResultFromPlaceOfFirstOfSeveralRings)
+{
+  const std::size_t heading_count = 72;
+  for (const double field_of_view_rad : {11.0 * pi / 6.0, 1.5 * pi})
+  {
+    for (std::size_t i = 0; i < heading_count; ++i)
+    {
+      const Pose earlier{2.6, 1.9, rayBearing(i, heading_count, 0.0)};
+      SCOPED_TRACE(field_of_view_rad);
+      SCOPED_TRACE(earlier.heading);
+      const Reference ring =
+        narrowRing(earlier, irregularRoom(), field_of_view_rad);
+      const std::vector<Reference> rings{ring, ring};
+
+      EXPECT_TRUE(JointEstimator(Parameters{}, ray_count).match(
+        scanWithFieldOfView(earlier, irregularRoom(), ray_count,
+          field_of_view_rad), rings, earlier, std::nullopt, {}).has_value());
+    }
+  }
+}
+
+/** @brief Returns the distance from a sensor to the line through two points,
+ * along a bearing. */
+double distanceToLine(const Pose& sensor, double bearing, const Point& a,
+  const Point& b)
+{
+  const double edge_x = b.x - a.x;
+  const double edge_y = b.y - a.y;
+  return ((a.x - sensor.x) * edge_y - (a.y - sensor.y) * edge_x) /
+    (std::cos(bearing) * edge_y - std::sin(bearing) * edge_x);
+}
+
+/** @brief A match against two rings has a result from every place between the
+ * sensor of the first ring and the straight line across its blind sector, which
+ * is narrower than half a turn. */
+TEST(Match, HasResultFromBlindSectorOfFirstOfSeveralRings)
+{
+  const std::size_t heading_count = 72;
+  JointEstimator estimator(Parameters{}, ray_count);
+  for (const double field_of_view_rad :
+    {11.0 * pi / 6.0, 1.5 * pi, 10.0 * pi / 9.0})
+  {
+    for (std::size_t i = 0; i < heading_count; ++i)
+    {
+      const Pose sensor{2.6, 1.9, rayBearing(i, heading_count, 0.0)};
+      const std::vector<double> earlier = scanWithFieldOfView(sensor,
+        irregularRoom(), ray_count, field_of_view_rad);
+      const Reference ring = scanToReference(earlier, sensor, Parameters{});
+      const std::vector<Reference> rings{ring, ring};
+      const Polygon ends = scanToPolygon(earlier, sensor);
+      for (const double side : {-1.0 / 3.0, 0.0, 1.0 / 3.0})
+      {
+        const double bearing =
+          sensor.heading + pi + side * (pi - field_of_view_rad / 2.0);
+        const double way_m =
+          distanceToLine(sensor, bearing, ends.front(), ends.back());
+        for (const double share : {0.25, 0.5, 0.75})
+        {
+          const Pose start{sensor.x + share * way_m * std::cos(bearing),
+            sensor.y + share * way_m * std::sin(bearing), sensor.heading};
+
+          const std::optional<Estimate> estimate = estimator.match(
+            scanWithFieldOfView(start, irregularRoom(), ray_count,
+              field_of_view_rad), rings, start, std::nullopt, {});
+
+          ASSERT_TRUE(estimate) << field_of_view_rad << " " << sensor.heading;
+          EXPECT_LE(positionDifference(estimate->pose, start), 0.01);
+        }
+      }
+    }
+  }
+}
+
+/** @brief A match against two rings that starts at the place of the first
+ * sensor follows a step back into its blind sector. */
+TEST(Match, StepsBackIntoBlindSectorOfFirstOfSeveralRings)
+{
+  const double step_back_m = 0.15;
+  const double field_of_view_rad = 1.5 * pi;
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Pose truth = movedBack(earlier, step_back_m);
+  const Reference ring =
+    narrowRing(earlier, irregularRoom(), field_of_view_rad);
+  const std::vector<Reference> rings{ring, ring};
+  ASSERT_FALSE(isInside(truth, ring));
+
+  const std::optional<Estimate> estimate =
+    JointEstimator(Parameters{}, ray_count).match(
+      scanWithFieldOfView(truth, irregularRoom(), ray_count,
+        field_of_view_rad), rings, earlier, std::nullopt, {});
+
+  ASSERT_TRUE(estimate);
+  expectPoseOfStages(estimate->pose, truth);
+}
+
+/** @brief The triangle between a sensor of 120 degrees and the line through its
+ * two end-points lies inside its ring. Against two rings a start there has no
+ * result, and against that ring alone it has one. */
+TEST(Match, HasNoResultBeforeStraightLineOfFirstOfSeveralNarrowRings)
+{
+  const double step_m = 0.1;
+  const double field_of_view_rad = 2.0 * pi / 3.0;
+  const Pose earlier{2.6, 1.9, 0.4};
+  const Pose start = movedBack(earlier, -step_m);
+  const Reference ring =
+    narrowRing(earlier, irregularRoom(), field_of_view_rad);
+  const std::vector<Reference> rings{ring, ring};
+  const std::vector<double> scan = scanWithFieldOfView(start,
+    irregularRoom(), ray_count, field_of_view_rad);
+  ASSERT_TRUE(isInside(start, ring));
+  JointEstimator estimator(Parameters{}, ray_count);
+
+  EXPECT_TRUE(estimator.match(scan, ring, start, std::nullopt, {}));
+  EXPECT_FALSE(estimator.match(scan, rings, start, std::nullopt, {}));
+}
+
 /** @brief A match against several rings takes no restart that lies outside the
  * first ring, and takes the next pose of the source in its place. */
 TEST(Match, SkipsRestartOutsideFirstOfSeveralRings)

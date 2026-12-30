@@ -58,6 +58,10 @@ struct WholeTurnScan
    * two rays. The matcher takes ray 0 as straight behind, so it sees a sensor
    * whose heading is that of the real one plus this angle. */
   double turn_rad;
+  /** @brief How many of the laid-out rays lie in the field of view of the
+   * sensor, which are those to which a ray of the scan goes, with a range or
+   * without one. */
+  std::size_t rays_in_view{0};
 };
 
 /**
@@ -102,6 +106,16 @@ std::size_t raysPerTurn(double spacing_rad);
 /** @brief Returns whether a scan has more rays than a whole turn and one ray.
  * Many sensors repeat the first ray of a turn at its end. */
 bool spansMoreThanATurn(const SensorScan& scan);
+
+/**
+ * @brief Returns whether a sensor sees the whole turn, so that the ring of a
+ * scan with a range on each ray has no gap.
+ *
+ * @param[in] scan              The scan, of which the ranges do not matter.
+ * @param[in] widest_bridge_rad The widest angle between two rays that is not a
+ * gap, as `Parameters` has it.
+ */
+bool seesWholeTurn(const SensorScan& scan, double widest_bridge_rad);
 
 /** @brief Returns whether the end-points of a whole-turn scan go around the
  * sensor. They do not when the scan misses about half a turn in one block. */

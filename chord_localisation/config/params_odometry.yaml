@@ -37,11 +37,17 @@
     # --------------------------------------------------------------------------
     # IO topics
     # --------------------------------------------------------------------------
-    # Where the node reads the 2D scans. Odometry mode expects a sensor that
-    # sees all the way round. The node also accepts a narrower sensor, but a
-    # scan that misses about half a turn in one block never becomes the
-    # keyframe. A sensor that sees half a turn or less therefore gives no
-    # odometry at all.
+    # Where the node reads the 2D scans. The sensor may have any field of view.
+    # To give a pose, a scan has to see a wall, and enough of its rays have to
+    # meet walls that the keyframe saw too. The narrower the view, the less a
+    # scan fixes the pose. Where all the rays that the sensor sees meet one
+    # straight wall, the position along that wall is not fixed at all.
+    #
+    # The field of view is that of the rays in the message. When a driver or a
+    # filter sends hidden rays without a range, the node takes the sensor for
+    # one that sees the whole turn and is covered. A sensor that sees 250
+    # degrees or less needs the hidden rays cut off. One that sees 270 degrees
+    # or more follows its path better through a covered scan when they stay in.
     scan_topic: "/base_scan"
 
     # Where the node can read a pose to start from. This topic is optional. The
@@ -181,10 +187,66 @@
     # keyframe_angle radians from it. With the values below, that is after
     # 0.50 m or after 5 degrees, whichever comes first. A sensor that drives
     # straight at 1 m/s and scans 10 times a second gets a new keyframe about
-    # every fifth scan. With either setting at 0, every scan becomes the
-    # keyframe.
+    # every fifth scan. With either setting at 0, every scan that can be the
+    # keyframe becomes it.
+    #
+    # A scan can be the keyframe when it sees a wall. The first one also has to
+    # see enough, as keyframe_seen_share below says. When the sensor sees the
+    # whole turn, a later keyframe needs ranges on all sides, with less than
+    # half a turn between any two. Such a sensor keeps its keyframe while
+    # something covers it. A narrower sensor does not, and can lose its path
+    # then. A sensor that leaves out more of the turn than widest_bridge, which
+    # is about 5 degrees, counts as a narrower one.
     keyframe_distance: 0.50
     keyframe_angle:    0.0873
+
+    # Takes a new keyframe when too few rays of a scan still find the old one.
+    #
+    # The overlap of a match is the share of the rays with a range that count.
+    # A ray counts when it stops at a wall that the keyframe saw. It does not
+    # count when it looks where the keyframe saw nothing. With jump_edges at
+    # "unseen" it does not count either when it ends on a line between a near
+    # and a far wall. A sensor that sees half a turn and has turned by a quarter
+    # of a turn since the keyframe has an overlap of about 0.5, because half of
+    # its rays now look where the keyframe saw nothing.
+    #
+    # The value must be from 0 to 1, and the node refuses to start with any
+    # other.
+    #
+    # A scan that can be the keyframe becomes it when its overlap is below
+    # keyframe_overlap, also when it lies nearer than keyframe_distance and
+    # keyframe_angle say.
+    # With 0.0 this rule is off, and only those two settings decide.
+    #
+    # A sensor that sees a whole turn in a closed room keeps most of its overlap
+    # when it turns, because nearly all of its rays still meet walls that the
+    # keyframe saw. This rule then takes a new keyframe only when the value is
+    # so near to 1 that the few rays which do not count decide.
+    keyframe_overlap: 0.0
+
+    # Keeps the scan of a covered sensor from being the first keyframe.
+    #
+    # A person or a pallet right in front of a sensor hides most of the room for
+    # a while. A scan from then fixes the poses of later scans badly. So the
+    # first keyframe needs a range on at least this share of the rays of the
+    # sensor. The rays of a sensor that sees less than a turn are those that it
+    # reports. With 0.5, a sensor of 180 degrees needs a range on 90 degrees. A
+    # scan with ranges on all sides of the sensor, with less than half a turn
+    # between any two, can be the first keyframe with a lower share.
+    #
+    # A sensor that starts in an open place, where it sees less than this
+    # share, therefore gives no odometry until it sees more. While the node
+    # waits, it publishes nothing and logs a warning at most every 10 s. A lower
+    # value lets a sensor start there that sees less than the whole turn.
+    #
+    # Do not lower the value for a sensor that sees the whole turn. It then
+    # starts with a keyframe that saw one side only, and keeps it until a scan
+    # has ranges on all sides. With 0.35 and a range of 10 m, such a sensor lost
+    # 24 of 24 simulated drives of 25 m along the front of a building.
+    #
+    # The value must be from 0 to 1, and the node refuses to start with any
+    # other. With 0.0 this rule is off.
+    keyframe_seen_share: 0.5
 
     # Starts each match at the pose that the previous motion predicts.
     #
@@ -217,6 +279,12 @@
     # start_from_wheel_odometry, because the wheels know what the sensor did
     # in the gap. The comment on that setting says where it fails in turn.
     #
+    # One kind of such a start is noticed. When the start lies outside the area
+    # that the keyframe saw and its match has a result, the node matches the
+    # scan from the last pose too, and keeps that match when it clearly fits
+    # better. The comment on start_from_wheel_odometry says how the two are
+    # compared.
+    #
     # Set max_speed and max_turn_rate too. They refuse a match that ran away.
     # They do not refuse a match that only continued a motion which the sensor
     # could have made.
@@ -244,12 +312,30 @@
     # the mounting of the sensor, and with a wheel odometry that has not
     # started yet.
     #
-    # This setting fails when the wheel odometry puts the start outside the
-    # area that the keyframe saw. That happens after a long gap that ends in
-    # another room, or when the wheel odometry begins anew elsewhere. The node
-    # then matches the scan from the last pose instead, and warns. The motion
-    # that the sensor made in the meantime beyond xy_bound is lost, and that
-    # error stays in every later pose.
+    # The wheel odometry can put the start outside the area that the keyframe
+    # saw. That happens after a long gap that ends in another room, or when the
+    # wheel odometry begins anew elsewhere. It also happens when a sensor that
+    # does not see behind itself drives backwards, and the start is then right.
+    # So the node matches such a scan from the last pose too. It keeps that
+    # second match only when it fits better by more than the noise of the scan
+    # explains, and the match from the wheels otherwise. In a bare corridor both
+    # fit equally well, and the wheels are kept. A match fits better when it has
+    # a lower median difference between the ranges of the scan and those that
+    # the match expects. The median is taken over all the rays with a range, and
+    # a ray that does not count is taken as the largest difference. A match in
+    # which only a few rays count therefore never beats one in which most of
+    # them do. When fewer than half of the rays count in both, a match fits
+    # better when clearly more rays count in it.
+    #
+    # A match that is faster than max_speed or max_turn_rate below is not kept
+    # while the other one is within them. When the start from the wheels gives
+    # no result, the node keeps the match from the last pose.
+    #
+    # The node warns when it keeps the match from the last pose and the start
+    # from the wheels gave no result, or the kept result lies further than
+    # xy_bound or t_bound from that start. The motion that the sensor made in
+    # the meantime beyond xy_bound is then lost, and that error stays in every
+    # later pose.
     start_from_wheel_odometry: false
     odom_frame_id:     "odom"
     tf_lookup_timeout: 0.1
@@ -259,10 +345,10 @@
     #
     # The node refuses a match that puts the sensor further from the last scan,
     # or turns it further, than these limits allow in the time between the
-    # stamps of the two scans. The refused scan gets no pose, and the next scan
-    # is matched as if the refused one had not come. For example, with a
-    # max_speed of 1.5 and a scan every 0.1 s, a match that moves the sensor by
-    # more than 0.15 m is refused.
+    # stamps of the two scans. A scan of which every match is refused gets no
+    # pose, and the next scan is matched as if that one had not come. For
+    # example, with a max_speed of 1.5 and a scan every 0.1 s, a match that
+    # moves the sensor by more than 0.15 m is refused.
     #
     # Without these limits, a match that started from the previous motion and
     # went wrong once can pass its wrong motion on to the matches after it.
