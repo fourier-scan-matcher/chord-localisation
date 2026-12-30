@@ -49,11 +49,15 @@ struct OccupancyGrid
  * @brief Returns the boundary of the free cells of a grid as the reference of
  * a scan.
  *
- * Its edges run along the rows and the columns. An edge beside an occupied
- * cell is a wall. It runs through the middle of that cell, because the grid
- * does not say where in the cell the surface lies. A single occupied cell with
- * no occupied cell around it keeps its four sides. An edge beside an unknown
- * cell or beside the end of the grid is a gap.
+ * The boundary is drawn with as few straight parts as fit its cells, at any
+ * angle to the rows. Each part runs along the line that lies closest to the
+ * middles of the cells that block a ray there. A part beside occupied cells is
+ * a wall. A part beside unknown cells or beside the end of the grid is a gap. A
+ * single cell with free cells on all four sides keeps these sides.
+ *
+ * A free area that no occupied cell borders is left out, because no ray from
+ * there meets a wall. The middle of every other free cell lies inside, and no
+ * edge passes between the middles of two such cells that share a side.
  *
  * @param[in] grid The grid.
  * @param[in] occupied_from The least occupancy of an occupied cell, in percent.
