@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "chord_localisation/geometry.hpp"
+#include "chord_localisation/scan_layout.hpp"
 
 namespace chord_localisation
 {
@@ -61,6 +62,9 @@ struct OdometrySettings
   /** @brief The fastest motion that a match may have. 0 sets no limit. */
   double max_speed_m_s{0.0};
   double max_turn_rate_rad_s{0.0};
+  /** @brief Corrects a scan for the previous motion, during which the scanner
+   * turned, before its match. */
+  bool corrects_sweep{false};
 };
 
 /** @brief One scan with its time. */
@@ -71,6 +75,9 @@ struct StampedScan
   std::vector<double> ranges;
   /** @brief The pose of the sensor at the scan, by the wheel odometry. */
   std::optional<Pose> wheel_pose;
+  /** @brief When the rays were taken, counted from the instant whose pose the
+   * odometry returns. */
+  RayTimes ray_times{};
 };
 
 /** @brief A scan that others are matched against. */
@@ -122,8 +129,9 @@ enum class NoPose
  * motion is known. There is none before the second match, after a match with no
  * result, and after a call of `forgetMotion`. A scan whose stamp is not later
  * than that of the last scan with a pose gives no time between the two, as when
- * a drive is played again from its beginning. Its match uses no motion and no
- * limit, and the scans after it are timed from it.
+ * a drive is played again from its beginning. Such a scan is matched as it
+ * came. Its match uses no motion and no limit, and the scans after it are timed
+ * from it.
  *
  * The motion of the wheels can lead out of sight of the keyframe, as when the
  * wheel odometry begins anew elsewhere, or when the sensor went into another
@@ -201,6 +209,10 @@ class Odometry
    * when it is known. */
   Pose startOf(const StampedScan& scan,
     const std::optional<double>& elapsed_s) const;
+
+  /** @brief Returns a scan as the sensor would have taken it standing still, by
+   * the previous motion. */
+  std::vector<double> stillScan(const StampedScan& scan) const;
 
   /** @brief Returns whether the sensor can make a motion in a time. */
   bool isPlausible(const Pose& motion, double elapsed_s) const;

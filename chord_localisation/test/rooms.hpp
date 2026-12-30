@@ -23,10 +23,12 @@
 
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <numbers>
 #include <vector>
 
 #include "chord_localisation/geometry.hpp"
+#include "chord_localisation/scan_layout.hpp"
 
 namespace chord_localisation::test
 {
@@ -67,6 +69,22 @@ inline std::vector<double> scanAt(const Pose& pose, const Polygon& polygon,
   std::vector<double> ranges(ray_count);
   std::vector<double> known(ray_count);
   castScan(pose, {polygon}, ranges, known);
+  return ranges;
+}
+
+/** @brief Returns the scan of a sensor that moves while its scanner turns. Each
+ * ray is that of the scan at the pose of the sensor at the time of the ray. */
+inline std::vector<double> sweptScan(
+  const std::function<Pose(double time_s)>& poseAt, const RayTimes& times,
+  const Polygon& polygon, std::size_t ray_count)
+{
+  std::vector<double> ranges(ray_count);
+  for (std::size_t ray = 0; ray < ray_count; ++ray)
+  {
+    const double time_s =
+      times.first_s + static_cast<double>(ray) * times.spacing_s;
+    ranges[ray] = scanAt(poseAt(time_s), polygon, ray_count)[ray];
+  }
   return ranges;
 }
 
