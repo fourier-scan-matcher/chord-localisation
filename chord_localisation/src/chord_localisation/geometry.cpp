@@ -112,15 +112,23 @@ std::size_t rayAfter(std::size_t ray, std::size_t ray_count)
   return ray + 1 == ray_count ? 0 : ray + 1;
 }
 
-/** @brief Lowers the ranges of the rays that meet the edge between two
- * vertices to their distance from that edge. A ray may pass beyond an end of
- * the edge by the tolerance, as a share of its length, and still meet it.
- * With a negative tolerance a ray through an end does not meet the edge. */
+/**
+ * @brief Raises the inverse ranges of the rays that meet the edge between two
+ * vertices to the inverse of their distance from that edge. A ray may pass
+ * beyond an end of the edge by the tolerance, as a share of its length, and
+ * still meet it. With a negative tolerance a ray through an end does not meet
+ * the edge.
+ *
+ * @details The inverse of the distance to a line is linear in the direction of
+ * the ray, so no ray needs a division. With `d` the direction, `e` the edge and
+ * `t` its tail, a ray crosses the line at the share `(t x d) / (d x e)` of the
+ * edge, and the inverse of its range is `(d x e) / (t x e)`.
+ */
 void castEdge(const SeenVertex& tail, const SeenVertex& head,
-  const std::vector<Point>& directions, std::span<double> ranges,
+  const std::vector<Point>& directions, std::span<double> inverse_ranges,
   double tolerance = edge_tolerance)
 {
-  const std::size_t ray_count = ranges.size();
+  const std::size_t ray_count = inverse_ranges.size();
   const double turn_rays = static_cast<double>(ray_count);
   const double low = std::min(tail.bearing_rays, head.bearing_rays);
   const double high = std::max(tail.bearing_rays, head.bearing_rays);
@@ -129,27 +137,37 @@ void castEdge(const SeenVertex& tail, const SeenVertex& head,
   const double end = (wraps ? low + turn_rays : high) + span_margin_rays;
   const std::size_t first = static_cast<std::size_t>(begin) + 1;
   const std::size_t last = static_cast<std::size_t>(end);
-  if (first > last)
+  const Point along{head.x - tail.x, head.y - tail.y};
+  const double tail_cross_edge = tail.x * along.y - tail.y * along.x;
+  if (first > last || tail_cross_edge == 0.0)
   {
     return;
   }
 
-  const double edge_x = head.x - tail.x;
-  const double edge_y = head.y - tail.y;
-  const double tail_cross_edge = tail.x * edge_y - tail.y * edge_x;
-  std::size_t ray = first % ray_count;
-  for (std::size_t i = first; i <= last; ++i)
+  const double side = std::copysign(1.0, tail_cross_edge);
+  const Point edge{side * along.x, side * along.y};
+  const Point start{side * tail.x, side * tail.y};
+  const double scale = side / tail_cross_edge;
+  const auto castRays = [&](std::size_t from, std::size_t to)
   {
-    const Point& direction = directions[ray];
-    const double scale =
-      1.0 / (direction.x * edge_y - direction.y * edge_x);
-    const double range = tail_cross_edge * scale;
-    const double along =
-      (tail.x * direction.y - tail.y * direction.x) * scale;
-    const bool meets = (range > 0.0) & (along >= -tolerance) &
-      (along <= 1.0 + tolerance);
-    ranges[ray] = std::min(ranges[ray], meets ? range : no_range);
-    ray = rayAfter(ray, ray_count);
+    for (std::size_t ray = from; ray < to; ++ray)
+    {
+      const Point& direction = directions[ray];
+      const double whole = direction.x * edge.y - direction.y * edge.x;
+      const double part = start.x * direction.y - start.y * direction.x;
+      const double beyond = -tolerance * whole;
+      const double inverse = whole * scale;
+      const bool meets = (part >= beyond) & (whole - part >= beyond);
+      inverse_ranges[ray] =
+        std::max(inverse_ranges[ray], meets ? inverse : 0.0);
+    }
+  };
+  const std::size_t from = first < ray_count ? first : first - ray_count;
+  const std::size_t to = from + (last - first) + 1;
+  castRays(from, std::min(to, ray_count));
+  if (to > ray_count)
+  {
+    castRays(0, to - ray_count);
   }
 }
 
@@ -188,16 +206,18 @@ bool crossesLineFrom(const Pose& pose, const Point& tail, const Point& head)
   return (tail_above != head_above) & crosses;
 }
 
-/** @brief Returns the vertices of a polygon as the sensor sees them. */
-std::vector<SeenVertex> seenVertices(const Pose& pose, const Polygon& polygon,
-  std::size_t ray_count)
+/** @brief Returns the vertices of a polygon as the sensor sees them. The
+ * result holds until the thread asks for those of another polygon. */
+const std::vector<SeenVertex>& seenVertices(const Pose& pose,
+  const Polygon& polygon, std::size_t ray_count)
 {
   const double turn_rays = static_cast<double>(ray_count);
   const double rays_per_rad = turn_rays / turn_rad;
   const double axis_x = -std::cos(pose.heading);
   const double axis_y = -std::sin(pose.heading);
 
-  std::vector<SeenVertex> vertices(polygon.size());
+  thread_local std::vector<SeenVertex> vertices;
+  vertices.resize(polygon.size());
   std::ranges::transform(polygon, vertices.begin(),
     [&](const Point& vertex)
     {
@@ -209,6 +229,14 @@ std::vector<SeenVertex> seenVertices(const Pose& pose, const Polygon& polygon,
         x, y, turn_rays + rays_per_rad * approximateBearing(x, y)};
     });
   return vertices;
+}
+
+/** @brief Turns inverse ranges into ranges. The range of a ray that meets no
+ * edge has the inverse 0. */
+void invert(std::span<double> inverse_ranges)
+{
+  std::ranges::transform(inverse_ranges, inverse_ranges.begin(),
+    [](double inverse) { return 1.0 / inverse; });
 }
 
 /**
@@ -334,23 +362,24 @@ const std::vector<Point>& rayDirections(std::size_t ray_count)
  * the bearing jumps by a turn.
  *
  * It keeps the nearest wall, the nearest gap and the nearest jump of a ray
- * apart. A ray with a gap before its wall stops at that gap. A ray through the
- * end that a wall and a gap share stops at the wall, whatever the rounding.
- * Seen from outside the outline, a ray can also miss every edge.
+ * apart, as inverse ranges until the last edge. A ray with a gap before its
+ * wall stops at that gap. A ray through the end that a wall and a gap share
+ * stops at the wall, whatever the rounding. Seen from outside the outline, a
+ * ray can also miss every edge.
  */
 void castScan(const Pose& pose, const Reference& reference,
   std::span<double> ranges, std::span<double> known, JumpEdges jump_edges)
 {
   const std::vector<Point>& directions = rayDirections(ranges.size());
-  const std::vector<SeenVertex> vertices =
+  const std::vector<SeenVertex>& vertices =
     seenVertices(pose, reference.outline, ranges.size());
   const bool has_gaps = !reference.gaps.empty();
   const bool hides_jumps =
     jump_edges == JumpEdges::unseen && !reference.jumps.empty();
-  std::vector<double> at_gap(has_gaps ? ranges.size() : 0, no_range);
-  std::vector<double> at_jump(hides_jumps ? ranges.size() : 0, no_range);
+  std::vector<double> at_gap(has_gaps ? ranges.size() : 0, 0.0);
+  std::vector<double> at_jump(hides_jumps ? ranges.size() : 0, 0.0);
 
-  std::ranges::fill(ranges, no_range);
+  std::ranges::fill(ranges, 0.0);
   auto gap = reference.gaps.begin();
   auto jump = reference.jumps.begin();
   visitEdges(vertices.size(), reference.ring_starts,
@@ -367,6 +396,9 @@ void castScan(const Pose& pose, const Reference& reference,
           -edge_tolerance);
       }
     });
+  invert(ranges);
+  invert(at_gap);
+  invert(at_jump);
 
   std::ranges::transform(ranges, known.begin(),
     [](double range) { return range < no_range ? 1.0 : 0.0; });

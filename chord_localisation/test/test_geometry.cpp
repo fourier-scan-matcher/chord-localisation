@@ -241,6 +241,88 @@ TEST(CastScan, GivesInfinityWhereNoWallIsMet)
   EXPECT_EQ(ranges[ray_plus_y], infinity);
 }
 
+/** @brief An edge that lies on one line with the sensor stops no ray, so no
+ * ray has a range when the reference has no other edge. */
+TEST(CastScan, MeetsNoEdgeOnOneLineWithSensor)
+{
+  const Pose sensor{0.0, 0.0, 0.0};
+  const Reference edge_ahead{{{1.0, 0.0}, {2.0, 0.0}}};
+  std::vector<double> ranges(axis_ray_count);
+  std::vector<double> known(axis_ray_count);
+
+  castScan(sensor, edge_ahead, ranges, known);
+
+  EXPECT_EQ(ranges, std::vector<double>(axis_ray_count, infinity));
+  EXPECT_EQ(known, std::vector<double>(axis_ray_count, 0.0));
+}
+
+/** @brief A wall that is drawn as many short edges gives the ranges of the
+ * whole wall, to the rounding of the coordinates of its ends. The distances to
+ * the walls come from the sides of the rectangle. */
+TEST(CastScan, KeepsDigitsAgainstShortEdges)
+{
+  const double width_m = 4.0;
+  const double height_m = 3.0;
+  const std::size_t edges_per_wall = 4000;
+  const std::size_t ray_count = 3600;
+  const double coordinate_rounding_m = 1e-13;
+  const Pose pose{1.3, 1.1, 0.4};
+  const Polygon corners = rectangle(width_m, height_m);
+  Polygon room;
+  for (std::size_t i = 0; i < corners.size(); ++i)
+  {
+    const Point& from = corners[i];
+    const Point& to = corners[(i + 1) % corners.size()];
+    for (std::size_t edge = 0; edge < edges_per_wall; ++edge)
+    {
+      const double share =
+        static_cast<double>(edge) / static_cast<double>(edges_per_wall);
+      room.push_back({from.x + share * (to.x - from.x),
+        from.y + share * (to.y - from.y)});
+    }
+  }
+
+  const std::vector<double> ranges = scanAt(pose, room, ray_count);
+
+  for (std::size_t ray = 0; ray < ray_count; ++ray)
+  {
+    EXPECT_NEAR(ranges[ray], rectangleRange(pose,
+      rayBearing(ray, ray_count, pose.heading), width_m, height_m),
+      coordinate_rounding_m) << "ray " << ray;
+  }
+}
+
+/** @brief A wall on which the sensor stands stops no ray that crosses it. The
+ * distances to the other walls come from the sides of the rectangle. */
+TEST(CastScan, MeetsOtherWallsFromPlaceOnWall)
+{
+  const double width_m = 4.0;
+  const double height_m = 3.0;
+  const Pose on_lower_wall{width_m / 2.0, 0.0, 0.0};
+
+  const std::vector<double> ranges =
+    scanAt(on_lower_wall, rectangle(width_m, height_m), axis_ray_count);
+
+  EXPECT_NEAR(ranges[ray_minus_x], width_m / 2.0, rounding_m);
+  EXPECT_EQ(ranges[ray_minus_y], infinity);
+  EXPECT_NEAR(ranges[ray_plus_x], width_m / 2.0, rounding_m);
+  EXPECT_NEAR(ranges[ray_plus_y], height_m, rounding_m);
+}
+
+/**
+ * @brief A ray along the face of the partition stops at the end of the
+ * partition, at the distance that the coordinates of the end give.
+ */
+TEST(CastScan, StopsAtEndOfWallOnOneLineWithSensor)
+{
+  const Pose below_face{partition_left_m, 0.5, 0.0};
+
+  const std::vector<double> ranges =
+    scanAt(below_face, dividedRoom(), axis_ray_count);
+
+  EXPECT_NEAR(ranges[ray_plus_y], partition_end_m - below_face.y, rounding_m);
+}
+
 /**
  * @brief The end-point of a ray lies at its range along its bearing, which
  * the test computes with the sine and the cosine.
