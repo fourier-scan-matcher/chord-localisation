@@ -277,6 +277,12 @@ class JointEstimator
  * @brief Returns the ring of end-points of a whole-turn scan as the reference
  * of another scan.
  *
+ * The end-point of a ray moves onto the straight wall that fits the end-points
+ * around it, where these agree with a wall to within `limit_deviations`
+ * deviations of the noise of the scan. The wall is no wider than it takes to
+ * keep the noise from tilting the edges of the ring. A scan without noise keeps
+ * its end-points.
+ *
  * A run of missing rays gets an edge that counts as a wall when it spans at
  * most `widest_bridge_rad`, from the measured ray before it to the one after
  * it. A wider run leaves a gap. The edge between two rays is a jump when the
@@ -286,7 +292,7 @@ class JointEstimator
  *
  * @param[in] ranges     The scan.
  * @param[in] pose       The pose at which the scan was taken.
- * @param[in] parameters The settings of the estimate, which give the two
+ * @param[in] parameters The settings of the estimate, which give the
  * figures above.
  */
 Reference scanToReference(std::span<const double> ranges, const Pose& pose,

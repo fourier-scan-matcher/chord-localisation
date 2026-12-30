@@ -26,6 +26,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -1475,12 +1476,31 @@ TEST(Match, SeveralEarlierScansLowerErrorFromNoise)
   EXPECT_LT(std::sqrt(sum_three), largest_share * std::sqrt(sum_one));
 }
 
+/** @brief The mean of a number of errors and the standard error of that mean,
+ * which comes from the scatter of the errors. */
+struct MeanError
+{
+  double mean;
+  double standard_error;
+};
+
+/** @brief Returns the mean of errors and its standard error. */
+MeanError meanErrorOf(const std::vector<double>& errors)
+{
+  const double count = static_cast<double>(errors.size());
+  const double mean = std::reduce(errors.begin(), errors.end()) / count;
+  const double squares = std::transform_reduce(errors.begin(), errors.end(),
+    0.0, std::plus<>(),
+    [mean](double error) { return (error - mean) * (error - mean); });
+  return {mean, std::sqrt(squares / (count - 1.0) / count)};
+}
+
 /**
  * @brief An edge between two walls of an earlier scan does not pull the
  * estimate. The truth lies where it sees past the end of the partition, which
- * the earlier scan did not. With the jumps of the ring the RMS error of 200
- * noisy draws is at most 0.9 of that with a ring whose jumps are taken away.
- * The draws give 0.83.
+ * the earlier scan did not. The noise scatters the results but has the mean 0.
+ * So the mean error at a right angle to the partition is 0 to within three
+ * standard errors, and it is not when the jumps of the ring are taken away.
  */
 TEST(Match, IsNotPulledByEdgeBetweenTwoWalls)
 {
@@ -1488,36 +1508,39 @@ TEST(Match, IsNotPulledByEdgeBetweenTwoWalls)
   const double range_noise_m = 0.03;
   const Pose earlier{1.0, 1.2, 0.3};
   const Pose truth{1.0, 1.01, 0.3};
-  const std::size_t draws = 200;
-  const double largest_share = 0.9;
+  const std::size_t draws = 1000;
+  const double deviations = 3.0;
   std::mt19937_64 engine(7);
   std::normal_distribution<double> noise(0.0, range_noise_m);
   const auto noisyScan = [&](const Pose& pose)
   {
     std::vector<double> scan = scanAt(pose, roomWithPartition(), ray_count);
-    std::ranges::for_each(scan, [&](double& range) { range += noise(engine); });
+    addNoise(scan, noise, engine);
     return scan;
   };
   JointEstimator estimator(parameters, ray_count);
 
-  double sum_with_jumps = 0.0;
-  double sum_without = 0.0;
+  std::vector<double> errors_with_jumps;
+  std::vector<double> errors_without;
   for (std::size_t i = 0; i < draws; ++i)
   {
     const Reference ring =
       scanToReference(noisyScan(earlier), earlier, parameters);
     const Reference without_jumps{ring.outline, ring.gaps, ring.ring_starts};
     const std::vector<double> scan = noisyScan(truth);
-    const auto squaredError = [&](const Reference& reference)
+    const auto errorAgainst = [&](const Reference& reference)
     {
-      return std::pow(positionDifference(estimator.match(scan, reference,
-        earlier, std::nullopt, {}).value().pose, truth), 2);
+      return estimator.match(scan, reference, earlier, std::nullopt, {})
+        .value().pose.x - truth.x;
     };
-    sum_with_jumps += squaredError(ring);
-    sum_without += squaredError(without_jumps);
+    errors_with_jumps.push_back(errorAgainst(ring));
+    errors_without.push_back(errorAgainst(without_jumps));
   }
 
-  EXPECT_LT(std::sqrt(sum_with_jumps), largest_share * std::sqrt(sum_without));
+  const MeanError with_jumps = meanErrorOf(errors_with_jumps);
+  const MeanError without = meanErrorOf(errors_without);
+  EXPECT_LE(std::abs(with_jumps.mean), deviations * with_jumps.standard_error);
+  EXPECT_GT(std::abs(without.mean), deviations * without.standard_error);
 }
 
 /**
