@@ -82,6 +82,10 @@ struct ScanSlopes
   /** @brief The change of the logarithm of the range, per radian. On a wall it
    * is the tangent of the angle between the ray and the normal of the wall. */
   std::vector<double> relative;
+  /** @brief The change of the range with the depth of the wall behind its
+   * drawn place. It is the inverse cosine of the angle whose tangent is the
+   * relative slope. It is computed only when the list has an entry per ray. */
+  std::vector<double> depth{};
 };
 
 /**

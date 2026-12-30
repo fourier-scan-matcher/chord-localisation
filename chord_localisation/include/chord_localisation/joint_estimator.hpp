@@ -103,6 +103,10 @@ struct Parameters
   /** @brief The last stage ends at a step shorter than this share of one
    * deviation of the estimate. */
   double last_stage_tolerance{0.1};
+  /** @brief The least share of the effect of the depth of the walls that no
+   * move of the sensor has, for the last stage to solve the depth. Only a
+   * reference with a depth bound uses it. */
+  double least_depth_share{0.05};
 
   /** @brief The bound around the initial estimate in x and in y, in metres. */
   double bound_xy_m{0.2};
@@ -145,6 +149,10 @@ struct Estimate
    * fewer lie within the limit, or when these rays do not fix the pose. It has
    * none either when one ray alone fixes a direction. */
   std::optional<Eigen::Matrix3d> covariance{};
+  /** @brief How far the walls of the reference lie behind their drawn place,
+   * as the last stage found it, in metres. A result has none when the
+   * reference allows no such depth or the scan does not fix it. */
+  std::optional<double> depth_m{};
 };
 
 /** @brief Gives the pose of the next start after the initial estimate. */

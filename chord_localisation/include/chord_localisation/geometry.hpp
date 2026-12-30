@@ -78,6 +78,12 @@ struct Reference
    * named by the vertex at its end, in ascending order.
    */
   std::vector<std::size_t> jumps{};
+  /**
+   * @brief How far all walls together may lie behind or in front of their
+   * drawn place, in metres. A grid does not say where in its cells a wall
+   * lies. It is 0 for a reference whose walls lie where they are drawn.
+   */
+  double depth_bound_m{0.0};
 };
 
 /** @brief What a cast makes of the jumps of a reference. */

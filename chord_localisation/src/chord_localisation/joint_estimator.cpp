@@ -56,11 +56,24 @@ constexpr double upper_harmonic_weight = 2.0;
 constexpr std::size_t samples_per_period = 2;
 
 /** @brief The linear system of a step without damping, `matrix * step =
- * right_side`. */
+ * right_side`. The depth of the walls is a fourth unknown beside it. Its parts
+ * are 0 where it is not solved. */
 struct NormalEquations
 {
   Eigen::Matrix3d matrix;
   Eigen::Vector3d right_side;
+  /** @brief The products of the depth with x, y and the heading. */
+  Eigen::Vector3d depth_column{Eigen::Vector3d::Zero()};
+  double depth_square{0.0};
+  double depth_side{0.0};
+};
+
+/** @brief What the equations say of the depth alone, after x, y and the
+ * heading have taken what they can explain. */
+struct DepthEquation
+{
+  double square;
+  double side;
 };
 
 /** @brief Returns the pose within the bounds around a centre that is nearest
@@ -173,6 +186,15 @@ std::vector<Eigen::Vector3d> rangeDerivatives(const ScanSlopes& slopes,
   return derivatives;
 }
 
+/** @brief Returns the equation of the depth with a damping of the others. */
+DepthEquation depthEquation(const NormalEquations& equations,
+  const Eigen::PartialPivLU<Eigen::Matrix3d>& factors)
+{
+  const Eigen::Vector3d shares = factors.solve(equations.depth_column);
+  return {equations.depth_square - shares.dot(equations.depth_column),
+    equations.depth_side - shares.dot(equations.right_side)};
+}
+
 /** @brief Returns the ray of a whole turn that a number of rays from ray 0
  * lands on, for any number. */
 std::ptrdiff_t wrappedRay(std::ptrdiff_t rays, std::ptrdiff_t ray_count)
@@ -258,6 +280,7 @@ void addRestart(Estimate& best, Estimate& restart)
     best.pose = restart.pose;
     best.scan.swap(restart.scan);
     best.covariance = restart.covariance;
+    best.depth_m = restart.depth_m;
   }
   best.scans_cast += restart.scans_cast;
   best.casting_s += restart.casting_s;
@@ -345,8 +368,11 @@ class SchedulePass
     std::ptrdiff_t rays_per_turn);
 
   /** @brief Returns the covariance of the current pose, from the rays within
-   * the limit and the matrix of their normal equations, when they give one. */
-  std::optional<Eigen::Matrix3d> covariance(const Eigen::Matrix3d& fit_matrix);
+   * the limit and the matrix of their normal equations, when they give one.
+   * The matrix has a fourth row and column when the depth is solved. */
+  template <int Count>
+  std::optional<Eigen::Matrix3d> covariance(
+    const Eigen::Matrix<double, Count, Count>& fit_matrix);
 
   /** @brief Computes how the range of every ray of the virtual scan changes
    * with the current pose, with jumps cut to the limit. */
@@ -362,6 +388,12 @@ class SchedulePass
   double cutCost(std::span<const double> virtual_scan,
     std::span<const double> known) const;
 
+  /** @brief Returns the same mean with a depth of the walls, whose rate for
+   * every ray is given. */
+  double cutCost(std::span<const double> virtual_scan,
+    std::span<const double> known, std::span<const double> depth_rates,
+    double depth_m) const;
+
   /** @brief Runs every stage of the schedule from a pose. That pose and the
    * end of every stage that moved become candidates for the result. */
   void runStages(const Pose& start);
@@ -370,6 +402,17 @@ class SchedulePass
    * the current one. The limit of the cost comes from the candidate with the
    * least median difference. */
   void takeBestCandidate();
+
+  /** @brief Decides whether the scan fixes the depth of the walls, and starts
+   * the depth and the limit from it. */
+  void startDepth();
+
+  /** @brief Returns the cut cost of the trial scan with a depth. */
+  double trialCost(double depth_m);
+
+  /** @brief Returns the range difference of a ray at the current pose and
+   * depth. */
+  double differenceAt(std::size_t ray) const;
 
   /** @brief Lowers the cut cost of all rays from the current pose, with the
    * limit held at its value there, and computes the covariance. */
@@ -426,9 +469,16 @@ class SchedulePass
    * the pose has moved. */
   bool step(std::size_t max_harmonic, double& damping);
 
-  /** @brief Returns the pose after the step that the equations give with a
-   * damping, clamped to the bounds. */
-  Pose trialPose(const NormalEquations& equations, double damping) const;
+  /** @brief A pose with a depth of the walls. */
+  struct Trial
+  {
+    Pose pose;
+    double depth_m;
+  };
+
+  /** @brief Returns the pose and the depth after the step that the equations
+   * give with a damping, clamped to the bounds. */
+  Trial trialOf(const NormalEquations& equations, double damping) const;
 
   const Parameters& parameters_;
   HarmonicTransform& transform_;
@@ -469,6 +519,11 @@ class SchedulePass
   /** @brief How the range of every ray of the virtual scan changes with x, y
    * and the heading. */
   std::vector<Eigen::Vector3d> derivatives_;
+  /** @brief Whether the depth of the walls is an unknown of the last stage. */
+  bool solves_depth_{false};
+  double depth_m_{0.0};
+  /** @brief How the range of every ray changes with the depth. */
+  std::vector<double> depth_rates_;
   std::vector<std::complex<double>> difference_harmonics_;
   std::vector<std::complex<double>> trial_harmonics_;
 };
@@ -575,6 +630,10 @@ void SchedulePass::setDerivatives()
 {
   limitedSlopes(estimate_.scan, limit_, slopes_);
   derivatives_ = rangeDerivatives(slopes_, estimate_.pose.heading);
+  if (solves_depth_)
+  {
+    depth_rates_ = slopes_.depth;
+  }
 }
 
 std::span<double> SchedulePass::differencesTo(
@@ -699,15 +758,18 @@ std::ptrdiff_t SchedulePass::nearestOfBest(
  * `doc/chord_maintenance.md` derives. It returns nothing when the rays
  * within the limit do not fix the pose or one ray alone fixes a direction.
  */
+template <int Count>
 std::optional<Eigen::Matrix3d> SchedulePass::covariance(
-  const Eigen::Matrix3d& fit_matrix)
+  const Eigen::Matrix<double, Count, Count>& fit_matrix)
 {
-  const Eigen::FullPivLU<Eigen::Matrix3d> fit(fit_matrix);
+  using Matrix = Eigen::Matrix<double, Count, Count>;
+  using Row = Eigen::Matrix<double, Count, 1>;
+  const Eigen::FullPivLU<Matrix> fit(fit_matrix);
   if (!fit.isInvertible())
   {
     return std::nullopt;
   }
-  const Eigen::Matrix3d fit_inverse = fit.inverse();
+  const Matrix fit_inverse = fit.inverse();
   std::ranges::transform(scan_, estimate_.scan, trial_scan_.begin(),
     [](double range, double virtual_range)
     {
@@ -716,37 +778,49 @@ std::optional<Eigen::Matrix3d> SchedulePass::covariance(
   limitedSlopes(trial_scan_, limit_, slopes_);
   const std::vector<Eigen::Vector3d> scan_derivatives =
     rangeDerivatives(slopes_, estimate_.pose.heading);
+  const auto rowOf = [this](const std::vector<Eigen::Vector3d>& derivatives,
+    std::size_t ray)
+  {
+    Row row;
+    row.template head<3>() = derivatives[ray];
+    if constexpr (Count > 3)
+    {
+      row[3] = depth_rates_[ray];
+    }
+    return row;
+  };
 
   const double least_rest =
     std::sqrt(std::numeric_limits<double>::epsilon());
-  Eigen::Matrix3d bread = Eigen::Matrix3d::Zero();
-  Eigen::Matrix3d meat = Eigen::Matrix3d::Zero();
+  Matrix bread = Matrix::Zero();
+  Matrix meat = Matrix::Zero();
   for (std::size_t ray = 0; ray < scan_.size(); ++ray)
   {
     if (!isWithinLimit(ray))
     {
       continue;
     }
-    const Eigen::Vector3d& of_reference = derivatives_[ray];
-    const Eigen::Vector3d& of_scan = scan_derivatives[ray];
+    const Row of_reference = rowOf(derivatives_, ray);
+    const Row of_scan = rowOf(scan_derivatives, ray);
     const double rest =
       1.0 - of_reference.dot(fit_inverse * of_reference);
     if (rest < least_rest)
     {
       return std::nullopt;
     }
-    const double difference = scan_[ray] - estimate_.scan[ray];
+    const double difference = differenceAt(ray);
     bread += of_reference * of_scan.transpose();
     meat += difference * difference / rest * of_reference *
       of_reference.transpose();
   }
-  const Eigen::FullPivLU<Eigen::Matrix3d> factors(bread);
+  const Eigen::FullPivLU<Matrix> factors(bread);
   if (!factors.isInvertible())
   {
     return std::nullopt;
   }
-  const Eigen::Matrix3d inverse = factors.inverse();
-  return inverse * meat * inverse.transpose();
+  const Matrix inverse = factors.inverse();
+  const Matrix all = inverse * meat * inverse.transpose();
+  return all.template topLeftCorner<3, 3>();
 }
 
 double SchedulePass::limitFor(double median_difference_m) const
@@ -758,6 +832,13 @@ double SchedulePass::limitFor(double median_difference_m) const
 double SchedulePass::cutCost(std::span<const double> virtual_scan,
   std::span<const double> known) const
 {
+  return cutCost(virtual_scan, known, virtual_scan, 0.0);
+}
+
+double SchedulePass::cutCost(std::span<const double> virtual_scan,
+  std::span<const double> known, std::span<const double> depth_rates,
+  double depth_m) const
+{
   double sum = 0.0;
   std::size_t count = 0;
   for (std::size_t i = 0; i < scan_.size(); ++i)
@@ -767,7 +848,8 @@ double SchedulePass::cutCost(std::span<const double> virtual_scan,
       continue;
     }
     const double difference =
-      std::clamp(scan_[i] - virtual_scan[i], -limit_, limit_);
+      std::clamp(scan_[i] - virtual_scan[i] - depth_m * depth_rates[i],
+        -limit_, limit_);
     sum += difference * difference;
     ++count;
   }
@@ -819,24 +901,30 @@ void SchedulePass::takeBestCandidate()
  * of the estimate ends the stage, where the length of a step is measured by
  * the matrix of the normal equations. The stage does not run when the limit
  * is 0 or infinite.
+ *
+ * Where the reference allows it, the depth of its walls is a fourth unknown.
  */
 void SchedulePass::runLastStage()
 {
+  startDepth();
   if (!(limit_ > 0.0) || std::isinf(limit_))
   {
     return;
   }
   const double deviation_m = limit_ / parameters_.limit_deviations;
   double damping = 0.0;
-  double cost = cutCost(estimate_.scan, known_);
   NormalEquations equations = rayEquations();
-  const auto isShort = [&](const Eigen::Vector3d& movement)
+  double cost = solves_depth_ ?
+    cutCost(estimate_.scan, known_, depth_rates_, depth_m_) :
+    cutCost(estimate_.scan, known_);
+  const auto isShort = [&](const Eigen::Vector3d& movement, double deeper_m)
   {
-    const double length =
-      std::sqrt(movement.dot(equations.matrix * movement)) / deviation_m;
-    return length < parameters_.last_stage_tolerance;
+    const double square = movement.dot(equations.matrix * movement) +
+      deeper_m * (2.0 * movement.dot(equations.depth_column) +
+      deeper_m * equations.depth_square);
+    return std::sqrt(square) / deviation_m < parameters_.last_stage_tolerance;
   };
-  const auto costOfTrial = [&] { return cutCost(trial_scan_, trial_known_); };
+  const auto costOfTrial = [&](double depth_m) { return trialCost(depth_m); };
   for (std::size_t i = 0; i < parameters_.last_stage_steps; ++i)
   {
     if (!dampedStep(equations, parameters_.last_stage_tries,
@@ -846,13 +934,79 @@ void SchedulePass::runLastStage()
     }
     equations = rayEquations();
   }
-  estimate_.covariance = covariance(equations.matrix);
+  if (!solves_depth_)
+  {
+    estimate_.covariance = covariance<3>(equations.matrix);
+    return;
+  }
+  Eigen::Matrix4d with_depth;
+  with_depth << equations.matrix, equations.depth_column,
+    equations.depth_column.transpose(), equations.depth_square;
+  estimate_.covariance = covariance<4>(with_depth);
+  estimate_.depth_m = depth_m_;
+}
+
+/**
+ * @details The scan fixes the depth when one deviation of it, beside x, y and
+ * the heading, is smaller than its bound. Otherwise the grid says more of the
+ * depth than the scan does, and the depth stays 0. This is so where the scan
+ * sees walls on one side only. A move of the sensor then has the effect of the
+ * depth on all rays but the few beside corners, whose rates are not exact. So
+ * the share of the effect that no move has must not be small either. The limit
+ * comes from the differences that are left after the depth.
+ */
+void SchedulePass::startDepth()
+{
+  const double bound_m = references_.front().depth_bound_m;
+  if (!(bound_m > 0.0) || !(limit_ > 0.0) || std::isinf(limit_))
+  {
+    return;
+  }
+  solves_depth_ = true;
+  slopes_.depth.resize(scan_.size());
+  const NormalEquations equations = rayEquations();
+  const DepthEquation depth =
+    depthEquation(equations, equations.matrix.partialPivLu());
+  const double deviation_m = limit_ / parameters_.limit_deviations;
+  solves_depth_ = depth.square >
+      parameters_.least_depth_share * equations.depth_square &&
+    depth.square * bound_m * bound_m > deviation_m * deviation_m;
+  if (!solves_depth_)
+  {
+    slopes_.depth.clear();
+    return;
+  }
+  depth_m_ = std::clamp(depth.side / depth.square, -bound_m, bound_m);
+  std::size_t count = 0;
+  for (std::size_t ray = 0; ray < scan_.size(); ++ray)
+  {
+    ray_values_[count] = std::abs(differenceAt(ray));
+    count += measured_[ray] * known_[ray] > 0.0 ? 1 : 0;
+  }
+  limit_ = std::min(limit_,
+    limitFor(median(std::span(ray_values_).first(count))));
+}
+
+double SchedulePass::trialCost(double depth_m)
+{
+  if (!solves_depth_)
+  {
+    return cutCost(trial_scan_, trial_known_);
+  }
+  limitedSlopes(trial_scan_, limit_, slopes_);
+  return cutCost(trial_scan_, trial_known_, slopes_.depth, depth_m);
+}
+
+double SchedulePass::differenceAt(std::size_t ray) const
+{
+  const double difference = scan_[ray] - estimate_.scan[ray];
+  return solves_depth_ ? difference - depth_m_ * depth_rates_[ray] : difference;
 }
 
 bool SchedulePass::isWithinLimit(std::size_t ray) const
 {
   return measured_[ray] * known_[ray] > 0.0 &&
-    std::abs(scan_[ray] - estimate_.scan[ray]) <= limit_;
+    std::abs(differenceAt(ray)) <= limit_;
 }
 
 NormalEquations SchedulePass::rayEquations()
@@ -865,10 +1019,17 @@ NormalEquations SchedulePass::rayEquations()
     {
       continue;
     }
-    const double difference = scan_[ray] - estimate_.scan[ray];
+    const double difference = differenceAt(ray);
     const Eigen::Vector3d& derivative = derivatives_[ray];
     equations.matrix += derivative * derivative.transpose();
     equations.right_side += derivative * difference;
+    if (solves_depth_)
+    {
+      const double rate = depth_rates_[ray];
+      equations.depth_column += rate * derivative;
+      equations.depth_square += rate * rate;
+      equations.depth_side += rate * difference;
+    }
   }
   return equations;
 }
@@ -880,22 +1041,23 @@ bool SchedulePass::dampedStep(const NormalEquations& equations,
 {
   for (std::size_t i = 0; i < tries; ++i)
   {
-    const Pose trial = trialPose(equations, damping);
+    const auto [trial, trial_depth_m] = trialOf(equations, damping);
     const Pose& pose = estimate_.pose;
     const Eigen::Vector3d movement(trial.x - pose.x, trial.y - pose.y,
       wrapAngle(trial.heading - pose.heading));
-    if (isShort(movement))
+    if (isShort(movement, trial_depth_m - depth_m_))
     {
       return false;
     }
     if (isInside(trial, references_.front()))
     {
       cast(trial, trial_scan_, trial_known_, parameters_.jump_edges);
-      const double trial_cost = costOfTrial();
+      const double trial_cost = costOfTrial(trial_depth_m);
       if (trial_cost < cost)
       {
         cost = trial_cost;
         moveTo(trial, trial_scan_, trial_known_);
+        depth_m_ = trial_depth_m;
         damping /= parameters_.damping_down;
         return true;
       }
@@ -1093,33 +1255,45 @@ bool SchedulePass::step(std::size_t max_harmonic, double& damping)
   const double no_least_damping = 0.0;
   return dampedStep(equations, parameters_.damping_tries, no_least_damping,
     damping, cost,
-    [&](const Eigen::Vector3d& movement)
+    [&](const Eigen::Vector3d& movement, double)
     {
       const double shift = std::hypot(movement.x(), movement.y());
       const double turn = std::abs(movement.z());
       return shift < parameters_.step_epsilon_xy_m &&
         turn < parameters_.step_epsilon_heading_rad;
     },
-    [&]
+    [&](double)
     {
       computeDifferences(trial_scan_, trial_harmonics_);
       return costOf(trial_harmonics_, max_harmonic);
     });
 }
 
-Pose SchedulePass::trialPose(const NormalEquations& equations,
+/** @details The depth is solved first and kept within its bound. The pose is
+ * then the best one with that depth. */
+SchedulePass::Trial SchedulePass::trialOf(const NormalEquations& equations,
   double damping) const
 {
   Eigen::Matrix3d damped = equations.matrix;
   damped.diagonal() += damping * equations.matrix.diagonal();
   damped.diagonal().array() += parameters_.ridge;
-  const Eigen::Vector3d step =
-    damped.partialPivLu().solve(equations.right_side);
+  const Eigen::PartialPivLU<Eigen::Matrix3d> factors = damped.partialPivLu();
+  Eigen::Vector3d step = factors.solve(equations.right_side);
+  double depth_m = depth_m_;
+  if (solves_depth_)
+  {
+    const double bound_m = references_.front().depth_bound_m;
+    const DepthEquation depth = depthEquation(equations, factors);
+    depth_m =
+      std::clamp(depth_m_ + depth.side / depth.square, -bound_m, bound_m);
+    step -= factors.solve(equations.depth_column) * (depth_m - depth_m_);
+  }
   const Pose& pose = estimate_.pose;
-  return clampToBounds(
-    {pose.x + step.x(), pose.y + step.y(),
-      wrapAngle(pose.heading + step.z())},
-    centre_, parameters_);
+  return {clampToBounds(
+      {pose.x + step.x(), pose.y + step.y(),
+        wrapAngle(pose.heading + step.z())},
+      centre_, parameters_),
+    depth_m};
 }
 
 }  // namespace

@@ -867,6 +867,7 @@ Reference BoundaryTracer::trace()
       }
     }
   }
+  reference_.depth_bound_m = half_cell * grid_.resolution_m;
   return std::move(reference_);
 }
 

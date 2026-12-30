@@ -147,6 +147,7 @@ void limitedSlopes(std::span<const double> ranges, double limit_m,
     4.0 * std::numbers::pi / static_cast<double>(ray_count);
   std::ranges::fill(slopes.range, 0.0);
   std::ranges::fill(slopes.relative, 0.0);
+  std::ranges::fill(slopes.depth, 0.0);
 
   double before = ranges[ray_count - 1] - ranges[ray_count - 2];
   double change = ranges[0] - ranges[ray_count - 1];
@@ -166,6 +167,13 @@ void limitedSlopes(std::span<const double> ranges, double limit_m,
     {
       slopes.range[side] += kept / two_spacings_rad;
       slopes.relative[side] += relative / two_spacings_rad;
+    }
+    if (!slopes.depth.empty())
+    {
+      const double tangent = 2.0 * relative / two_spacings_rad;
+      const double half_rate = 0.5 * std::sqrt(1.0 + tangent * tangent);
+      slopes.depth[ray] += half_rate;
+      slopes.depth[next] += half_rate;
     }
     before = change;
     change = after;

@@ -965,6 +965,123 @@ TEST(Solve, HasNoCovarianceFromThreeRays)
     .covariance.has_value());
 }
 
+/** @brief Returns the irregular room with every wall moved inwards. Each corner
+ * goes to where the two moved walls cross. */
+Polygon roomWithWallsInwards(double depth_m)
+{
+  const Polygon room = irregularRoom();
+  const auto inwardNormal = [&room](std::size_t tail)
+  {
+    const Point& from = room[tail % room.size()];
+    const Point& to = room[(tail + 1) % room.size()];
+    const double length = std::hypot(to.x - from.x, to.y - from.y);
+    return Point{(from.y - to.y) / length, (to.x - from.x) / length};
+  };
+  Polygon moved;
+  for (std::size_t i = 0; i < room.size(); ++i)
+  {
+    const Point before = inwardNormal(i + room.size() - 1);
+    const Point after = inwardNormal(i);
+    const double scale =
+      depth_m / (1.0 + before.x * after.x + before.y * after.y);
+    moved.push_back({room[i].x + scale * (before.x + after.x),
+      room[i].y + scale * (before.y + after.y)});
+  }
+  return moved;
+}
+
+/** @brief How far the walls of a reference may lie from their drawn place in
+ * the tests of the depth, in metres. */
+constexpr double depth_bound_m = 0.025;
+
+class SolveWithDeeperWalls : public ::testing::TestWithParam<double>
+{
+};
+
+/**
+ * @brief When all walls lie one depth behind or before their drawn place, the
+ * last stage finds that depth and the true pose, both to within the step at
+ * which a stage ends. Without a bound on the depth it finds no depth, and its
+ * pose is further off. The test moves the drawn walls by the depth.
+ */
+TEST_P(SolveWithDeeperWalls, FindsDepthAndTruePose)
+{
+  const Parameters parameters;
+  const double depth_m = GetParam();
+  const Pose truth{2.6, 1.9, 0.4};
+  const Pose start{2.7, 1.8, 0.3};
+  Reference reference{roomWithWallsInwards(depth_m)};
+  JointEstimator estimator(parameters, ray_count);
+
+  const Estimate without_depth =
+    estimator.solve(cleanScan(truth), reference, start, start);
+  reference.depth_bound_m = depth_bound_m;
+  const Estimate with_depth =
+    estimator.solve(cleanScan(truth), reference, start, start);
+
+  EXPECT_FALSE(without_depth.depth_m.has_value());
+  ASSERT_TRUE(with_depth.depth_m.has_value());
+  EXPECT_NEAR(*with_depth.depth_m, depth_m, parameters.step_epsilon_xy_m);
+  expectPoseOfStages(with_depth.pose, truth);
+  EXPECT_LT(positionDifference(with_depth.pose, truth),
+    positionDifference(without_depth.pose, truth));
+}
+
+INSTANTIATE_TEST_SUITE_P(Depths, SolveWithDeeperWalls,
+  ::testing::Values(0.02, 0.01, -0.01, -0.02));
+
+/** @brief The depth of a result stays within the bound when the walls lie twice
+ * as deep as the bound allows. */
+TEST(Solve, KeepsDepthWithinBound)
+{
+  const Pose truth{2.6, 1.9, 0.4};
+  Reference reference{roomWithWallsInwards(2.0 * depth_bound_m)};
+  reference.depth_bound_m = depth_bound_m;
+
+  const Estimate estimate = JointEstimator(Parameters{}, ray_count).solve(
+    cleanScan(truth), reference, truth, truth);
+
+  ASSERT_TRUE(estimate.depth_m.has_value());
+  EXPECT_LE(std::abs(*estimate.depth_m), depth_bound_m + rounding);
+}
+
+/**
+ * @brief A result has no depth when the scan sees walls on one side only, where
+ * a move of the sensor towards them looks the same as a depth. The walls that
+ * the reference knows are one wall, or two that meet at a corner. The same
+ * scans give a depth when the reference knows all walls.
+ */
+TEST(Solve, HasNoDepthFromWallsOnOneSide)
+{
+  const Pose truth{2.6, 1.9, 0.4};
+  const double depth_m = 0.02;
+  const double range_noise_m = 0.01;
+  const std::size_t draws = 50;
+  const std::vector<std::size_t> all_but_one_wall{0, 2, 3, 4};
+  const std::vector<std::size_t> all_but_corner{0, 3, 4};
+  std::mt19937_64 engine(3);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(Parameters{}, ray_count);
+
+  for (std::size_t i = 0; i < draws; ++i)
+  {
+    SCOPED_TRACE(i);
+    std::vector<double> scan = cleanScan(truth);
+    addNoise(scan, noise, engine);
+    const auto hasDepth = [&](const std::vector<std::size_t>& gaps)
+    {
+      Reference reference{roomWithWallsInwards(depth_m), gaps};
+      reference.depth_bound_m = depth_bound_m;
+      return estimator.solve(scan, reference, truth, truth)
+        .depth_m.has_value();
+    };
+
+    EXPECT_FALSE(hasDepth(all_but_one_wall));
+    EXPECT_FALSE(hasDepth(all_but_corner));
+    EXPECT_TRUE(hasDepth({}));
+  }
+}
+
 /** @brief A match takes no restart when its first result passes the test. */
 TEST(Match, TakesNoRestartWhenFirstResultPasses)
 {
@@ -1038,6 +1155,28 @@ TEST_F(MatchOfOneStep, TakesPosesFromSourceInOrder)
 
   EXPECT_EQ(estimate.restarts, taken_up_to_truth);
   EXPECT_EQ(restarts.taken(), taken_up_to_truth);
+  expectPoseOfStages(estimate.pose, truth_);
+}
+
+/** @brief The depth of a restarted match is that of the pose it returns. The
+ * walls lie deeper than drawn, and only the restart from the true pose passes
+ * the acceptance test. */
+TEST_F(MatchOfOneStep, GivesDepthOfAcceptedRestart)
+{
+  const double depth_m = 0.02;
+  const double noise_m = 0.3 * depth_m;
+  Parameters parameters = parameters_;
+  parameters.last_stage_steps = 1;
+  Reference reference{roomWithWallsInwards(depth_m)};
+  reference.depth_bound_m = depth_bound_m;
+  ListedRestarts restarts({truth_});
+
+  const Estimate estimate = JointEstimator(parameters, ray_count).match(
+    cleanScan(truth_), reference, initial_, noise_m, restarts.source()).value();
+
+  ASSERT_EQ(estimate.restarts, 1u);
+  ASSERT_TRUE(estimate.depth_m.has_value());
+  EXPECT_NEAR(*estimate.depth_m, depth_m, Parameters{}.step_epsilon_xy_m);
   expectPoseOfStages(estimate.pose, truth_);
 }
 

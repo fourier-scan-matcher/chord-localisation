@@ -59,6 +59,9 @@ struct OccupancyGrid
  * there meets a wall. The middle of every other free cell lies inside, and no
  * edge passes between the middles of two such cells that share a side.
  *
+ * The grid does not say where in a cell the surface of a wall lies. So the
+ * reference allows a depth of up to half a cell.
+ *
  * @param[in] grid The grid.
  * @param[in] occupied_from The least occupancy of an occupied cell, in percent.
  */
