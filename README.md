@@ -265,6 +265,7 @@ These settings belong to the matching method. Both modes read them, except `leas
 | A correction is refused because the estimate names another frame | the frame of the estimate against `global_frame_id` |
 | A correction is refused because the place of the sensor on the robot cannot be read | the transform between `robot_frame_id` and the frame of the scan |
 | The log says that the published pose lies on the bound | the pose, which may be wrong. The start of the match can lie further from the true pose than `xy_bound` or `t_bound` |
+| The path of odometry mode goes wrong among tree trunks, posts or open racks | the number of rays of your scanner. With 720 rays to a turn or fewer this is a known fault of this version, see [A path that goes wrong among trunks or posts](doc/troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) |
 | The pose lies behind the sensor while it drives, or the node warns that a scan takes too long by its `time_increment` | the stamp and the `time_increment` of the scans, see [The times in the scans of a driver](doc/troubleshooting.md#the-times-in-the-scans-of-a-driver) |
 
 A refused correction publishes no pose. The reason is a sentence. `correct_once` returns it as its message. For an estimate that arrived on the topic, the node logs it as a warning, at most every ten seconds. [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose. It also says how far you can rely on the warning about the bounds.
@@ -273,7 +274,7 @@ Odometry mode can lose its way without a warning. The shipped file was run on 21
 
 ## Performance
 
-These figures come from simulated scans with a range noise of 0.03 m. The median position error of a match is 2.4 mm against a right map and 4.4 mm against an earlier scan. Against a map whose corners are off by a noise of 0.05 m it is 24.8 mm. One match takes about 0.3 ms on one core of an i7-13700H (all measured). [Performance](doc/performance.md) compares these figures with two earlier methods, and [How accurate it is](doc/chord.md#how-accurate-it-is) gives the other noise levels. [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
+These figures come from release 1.0.0, on simulated scans with a range noise of 0.03 m. The median position error of a match is 2.4 mm against a right map and 4.4 mm against an earlier scan. Against a map whose corners are off by a noise of 0.05 m it is 24.8 mm. One match takes about 0.3 ms on one core of an i7-13700H (all measured). [Performance](doc/performance.md) compares these figures with two earlier methods, and [How accurate it is](doc/chord.md#how-accurate-it-is) gives the other noise levels. [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
 
 ## Licensing
 
@@ -291,7 +292,7 @@ There is no paper about CHORD. To cite this software, use [CITATION.cff](CITATIO
 * [Use the library from C++](doc/using-the-library.md) shows a program that matches a scan without the node.
 * [Input and output in detail](doc/input-and-output.md) says how each mode works and what its messages, services and transforms hold.
 * [Parameters in detail](doc/parameters.md) gives the reasons behind several settings and the measurements that support them, and lists the settings of the CHORD estimate.
-* [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose, and says what the warning about the bounds is worth.
+* [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose, describes three faults that give no warning, and says what the warning about the bounds is worth.
 * [Limits of odometry mode](doc/odometry-limits.md) says when the odometry loses its way, with the simulated drives.
 * [Performance](doc/performance.md) compares CHORD with two earlier methods on simulated scans.
 * [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.

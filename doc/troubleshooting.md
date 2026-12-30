@@ -1,8 +1,8 @@
 # Troubleshooting
 
-This page lists why a scan of odometry mode gets no pose and why a correction of amelioration mode is refused. It shows how to check the times in the scans of your driver. It also says what the warning about the bounds is worth, and what to do about a node that does not end. [Troubleshooting](../README.md#troubleshooting) in the README covers the most common cases. [Limits of odometry mode](odometry-limits.md) says when the odometry loses its way.
+This page lists why a scan of odometry mode gets no pose and why a correction of amelioration mode is refused. It shows how to check the times in the scans of your driver. It describes three faults in which a pose or its covariance is wrong and no warning comes. It also says what the warning about the bounds is worth, and what to do about a node that does not end. [Troubleshooting](../README.md#troubleshooting) in the README covers the most common cases. [Limits of odometry mode](odometry-limits.md) says when the odometry loses its way.
 
-"Measured" means that it was measured in simulation. "Read from the code" means that nobody has measured it.
+"Measured" means that it was measured in simulation. The matching code has changed since release 1.0.0, and "measured with this version" means that the changed code gave the figure. "Derived" means that it follows by arithmetic from other statements. "Read from the code" means that nobody has measured it.
 
 ## Why a scan gets no pose
 
@@ -34,7 +34,7 @@ Every refusal is a sentence. `correct_once` returns it as its message. For an es
 - The estimate is stamped before zero.
 - The place of the sensor on the robot cannot be read from the transform tree within `tf_lookup_timeout`, or carries no heading.
 - The node was stopped before the match began.
-- The estimate places the sensor outside the free space of the map. That is a position outside the map, on a cell of which nothing is known, or beyond a wall.
+- The estimate places the sensor outside the free space of the map. That is a position outside the map, on a cell of which nothing is known, beyond a wall, or in a free area that no wall borders.
 - No ray has both a range in the scan and a known wall in the map.
 
 The node does not refuse a correction because the match is poor. Two kinds of doubtful result are published with a warning. One is a result that lies on the bounds around the estimate. This warning comes at most every ten seconds. The other is a result that fails the acceptance test of `range_noise` after all restarts. This warning comes for every such result. The message of `correct_once` names both too, for example `corrected, but the published pose lies on the bound around the start of its match (xy_bound), so the match was cut there and the pose may be wrong`. The section [The bounds of the estimate](#the-bounds-of-the-estimate) says how far you can rely on the warning about the bounds.
@@ -99,6 +99,38 @@ The correction is still published. The motion during the scan then stays in the 
 
 - With 0.000 s, the tree holds no route between `odom_frame_id` and the frame of the scan. Check the name in `odom_frame_id`, and check that the wheel odometry publishes its transform. If your robot has no wheel odometry, set `corrects_sweep` to `false`. The poses stay the same, and the warning stops.
 - With the value of `tf_lookup_timeout`, the tree has a route, but not for the time of the scan. The wheel odometry has stopped or arrives late, or `time_increment` is too large. Each correction then takes longer by up to that time.
+
+## A path that goes wrong among trunks or posts
+
+Odometry mode can go wrong in a place with many thin things, such as the trunks of a forest. This happens when the scanner has 720 rays to a turn or fewer. This version is far worse there than release 1.0.0. Open racks with many posts show the same fault in a milder form.
+
+What you see is a path that does not follow the sensor, with wrong steps of 5 cm and more. This follows from the single matches below, and no drive was measured in such a place (inferred). The node publishes these poses like any other. It warns only when a result lies on a bound, or when `range_noise` is set and the result fails its test.
+
+The table gives the share of the matches against an earlier scan that ended 50 mm or more from the truth. The scene was a simulated forest with 500 trunks on 60 by 60 m. Each share stands for 2000 matches at a range noise of 0.01 m. The first column was measured with release 1.0.0 and the second one with this version.
+
+| Rays to a turn | Release 1.0.0 | This version |
+| --- | --- | --- |
+| 360 | 72 % | 96 % |
+| 720 | 31 % | 91 % |
+| 3600 | 2 % | 2 % |
+
+Two rules that are new in this version cause the fault. The first one drops more of the rays that disagree with the keyframe at the end of a match. With this rule alone the share at 720 rays was 52 %, in place of 30 %. The second one smooths the noise of the keyframe. Neighbouring rays meet different trunks in a forest, and the matcher takes the steps between them for noise. It then moves points of the keyframe to places where nothing stands. With both rules the share was 91 % (measured on development versions). [Maintaining CHORD](chord_maintenance.md#many-thin-things-and-few-rays) gives the figures for each of the two.
+
+- Use a scanner with more rays. With 3600 rays this version was no worse than release 1.0.0. No number of rays between 720 and 3600 was measured.
+- Keep `size_scan` at 0 when your scanner has many rays. A lower number takes rays away and can bring the fault back (derived).
+- No setting of the node is known to help a scanner with few rays. In a simulated room with plain walls the fault did not appear. With 360 rays and a range noise of 0.01 m, the mean error there was 1.3 mm (measured with this version).
+
+## A corrected pose that is off along a corridor
+
+In a long corridor, only the rays that reach the end walls say where the sensor is along it. When many rays meet things that the map lacks, such as people or parked goods, a pose can come out wrong along the corridor. The node warns only when the pose lies on a bound, or when `range_noise` is set and the pose fails its test.
+
+A corridor of 30 by 2.4 m was simulated with 720 rays and a range noise of 0.01 m. Between 15 and 30 % of the rays met such things, and 3000 matches were run for each share. With 15, 20, 25 and 30 %, 33, 185, 344 and 520 of them ended more than 30 mm off. In a hall and in a room it was at most 1 of 3000 (all measured with this version). This version leaves out more of the rays that disagree with the map than release 1.0.0 does. With the rule of release 1.0.0 it was 21, 161, 319 and 497 in the corridor (measured with this version and that rule).
+
+A newer map lowers the share of such rays when the things stay where they are, as parked goods do (derived).
+
+## A covariance of almost 0
+
+A sensor that stands still can get a covariance of almost 0 in odometry mode. This happens when the driver gives its ranges in coarse steps, so that most ranges are the same from scan to scan. With steps of 10 mm and a noise of 3 mm, the reported deviation of the position was below 1e-12 mm in the median (measured with this version). The RMS error of the position was 0.2 mm at most. A filter that weighs the pose by this covariance would trust it without limit. Give such a filter a least covariance of your own.
 
 ## The bounds of the estimate
 
