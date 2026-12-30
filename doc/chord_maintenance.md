@@ -451,7 +451,7 @@ The class `Odometry` holds the rules that turn single matches into a path. It ta
 - The previous motion is continued along an arc, at the same speed and turning rate. It lasts for the time since the last scan with a pose. Take an arc of unit length that turns by the angle w. Its end lies at `sin(w) / w` along the first heading, and at `(1 - cos(w)) / w` to the left of it (derived). The code finds the length of the arc from the motion, and scales the length and the turn by the ratio of the two times.
 - After a match with no result, the previous motion is forgotten. With the start from the previous motion, the next match then begins at the last pose. The wheel pose is not forgotten, so with the start from the wheels the next match begins from the wheels again. Without either, each match begins at the keyframe as always. The rule is needed because the start of the match lay outside the ring of the keyframe. The continued motion would put each later start still farther out. Without this rule, no scan got a pose after a gap of 10 s with the shipped file. With it, all scans but the first one did (measured).
 - After a refused match, nothing changes. The next motion is counted from the last scan with a pose, and so is the time.
-- A stamp that does not move forward gives no time between two scans. That scan has no previous motion, no wheel motion and no speed limit. It begins at the last pose when a start from a motion is switched on, and at the keyframe otherwise. Its stamp becomes the new base. When recordings are played again from their beginning, the wheels jump back with the stamps, and that is why the wheels are left out too.
+- A stamp that does not move forward gives no time between two scans. The match of that scan does not start from a motion and has no speed limit. The scan is not corrected for the sweep either, because the previous motion may belong to another drive. The match begins at the last pose when a start from a motion is switched on, and at the keyframe otherwise. Its stamp becomes the new base. When recordings are played again from their beginning, the wheels jump back with the stamps, and that is why the wheels are left out too.
 - When a start from the wheels has no result, the scan is matched once more from the last pose. The wheels can lead out of the ring, for example when the wheel odometry begins anew elsewhere. None of the 300 scans after such a jump got a pose without this rule, and all of them did with it (measured). The odometry then goes on, but the motion beyond the bounds is lost. `leftWheelsOut` tells the caller.
 
 When each match begins at the keyframe, a scan has to lie within the bounds around the keyframe. So a match can follow a step between two scans only up to `bound_xy_m` less the distance already gone from the keyframe. In the worst case that is `bound_xy_m` less the keyframe distance. When the sensor keeps an even step, the keyframe distance can be half of the bound at most. A shorter step than the keyframe distance then never leads farther than twice that distance, and a longer step makes each scan a keyframe (all derived).
@@ -507,6 +507,151 @@ The second weak point is turning on the spot in small rooms. In the drives throu
 
 The start from the wheel odometry was not part of this comparison.
 
+## A sensor that moves during a scan
+
+The function `scanFromOnePose` takes the motion of the sensor out of a scan. The class `Odometry` calls it when `corrects_sweep` is on, and the node calls it itself in amelioration mode. The part [A scanner that moves during a scan](chord.md#a-scanner-that-moves-during-a-scan) explains the idea.
+
+The figures of this part come from two development versions. "On the library" means the matching code of version 1.0.0 with this correction added. "On the node" means a node that has this correction. The figures of both come from simulation, unless the text names recordings.
+
+### Where an end-point goes
+
+Take a ray with the unit vector u and the range r. Let t be its time, counted from the instant whose pose the scan gets. The sensor has the velocity v along its own axes and turns at the rate w, counter-clockwise. Between the instant and the ray it moves by `t * v` and turns by `t * w`. Seen from the pose at the instant, the end-point lies at (derived)
+
+```
+p = t * v + turned(r * u, t * w)
+```
+
+An end-point that was measured after the instant moves the same way as the sensor. One that was measured before it has a negative t and moves the other way.
+
+The code does this along the axes of the rays. Ray 0 points straight behind the sensor, so the x axis of the rays points against the heading. That frame is the frame of the sensor after half a turn. Half a turn changes the sign of each vector and leaves the turning rate as it is. So the code moves an end-point by `-t * v` and turns it by `+t * w` (derived).
+
+Let `a` be the part of the moved end-point along its turned ray, and `b` the part to the left of it. For a scan of n rays the end-point then has (derived)
+
+```
+range = sqrt(a^2 + b^2)
+place = i + (t * w + atan2(b, a)) * n / (2 * pi)
+```
+
+- The place is hardly ever a whole number. The end-point goes to the nearest ray, and its range changes along the wall by the rest of the way.
+- The slope of the wall is the smaller of the two changes of the range beside the ray, and 0 when their signs differ. It therefore does not reach across a jump, and it needs no threshold.
+- When several end-points go to one ray, the nearest one counts, because it hides the others. A ray to which none goes is missing.
+
+The end-points have to be laid out again. A correction that changes the ranges and leaves each ray in its place gains almost nothing. Single matches without noise, with a turn of the scanner in 80 ms, gave these mean position errors (measured on the library):
+
+| Form of the correction | Mean position error |
+| --- | --- |
+| None | 2.58 cm |
+| Only the ranges change | 2.55 cm |
+| Each end-point goes to the nearest ray | 0.031 cm |
+| The range also follows the wall to that ray | below 0.001 cm |
+
+### What the velocity leaves out
+
+A sensor that drives and turns at once follows an arc. `scanFromOnePose` takes the motion until a ray as `t * v`, which is a straight line. The end of the arc lies beside the end of that line. To first order the distance is half of `t^2` times the speed times the turning rate (derived).
+
+The node knows the places of the sensor at two times and needs the velocity between them. The chord of an arc points the way that the sensor faces after half of the turn. The node therefore turns the motion back by half of the turn and divides it by the time. This half-turn form takes the chord to be as long as the arc. The chord is shorter by the squared turn over 24, as a share of the arc. That is 0.04 % at 0.1 rad (derived). `Odometry` computes the velocity between two poses from the arc itself, without this error.
+
+A sensor that is mounted upside down sees the mirror image of its surroundings. The function `sensorInWheelOdometry` gives the motion in that image, while amelioration mode takes the angles of the rays as seen from above. The node therefore changes the sign of y and of the turning rate before it corrects the scan.
+
+### How the times become one line
+
+`RayTimes` holds the time of ray 0 and the time from each ray to the next one counter-clockwise. The times of all laid-out rays are therefore one straight line. A scan that begins straight ahead would break this line at its first ray, by the time of a whole turn.
+
+The function `layOutWithTimes` of the node turns the layout until the line has no break. The first ray of the scan becomes ray 0. When the scan runs clockwise, its first ray becomes the last ray of the layout, and the time from ray to ray is negative. The turn goes into `turn_rad` of the layout, and the node takes it off the heading of the result. The velocity goes into the same turned frame. For a scan without times, the layout is the one of `layOutScan`, whose turn is at most half the angle between two rays.
+
+In amelioration mode the layout can have any turn, because each correction stands alone. In odometry mode the turn has to stay the same from scan to scan. `Odometry` sees the heading of the sensor plus the turn of the layout. It takes a change of that turn for a motion of the sensor, and corrects the next scan by that motion. This is why an `angle_min` that changes from scan to scan harms the odometry.
+
+### Why the odometry counts the times from the middle
+
+`Odometry` takes the velocity from its last two poses. An error of a pose therefore enters the correction of the next scan, and can grow from scan to scan. The choice of the instant decides whether it does.
+
+Let `e_k` be the error of pose k in one direction. Let c be the mean time of the rays after the instant, as a share of the time between two scans. Each ray counts in this mean by its weight in the match for that direction. A wrong velocity moves the pose by its error times the mean time. Without noise this gives (derived)
+
+```
+e_k = -c * (e_(k-1) - e_(k-2))
+```
+
+The error dies out when c lies between -1 and 1/2. At c = 1/2 one root of the equation is -1, so an error changes its sign from scan to scan and keeps its size. Above 1/2 it grows.
+
+- Times that count from the first ray give c = 1/2 when all rays have the same weight. In each direction in which the late rays have more weight, c is larger and the odometry runs away.
+- Times that count from the middle give c = 0 when all rays have the same weight. Let a turn of the scanner take no longer than the time between two scans. No weights can then bring c outside of -1/2 to 1/2, so the error dies out for all weights (derived).
+
+The next table shows both. The node ran on a simulated circle at 1 m/s and 0.5 rad/s. The sensor stood still for 0.3 s and then drove at full speed at once. There were 10 scans per second with 360 rays and a range noise of 1 cm. The instant is given as a share of the turn, from the first ray at 0 to the last ray at 1. The error is the largest position error over the drive, against the true pose at that instant. With scans that a standing sensor took it was 0.0043 m (all measured on the node).
+
+| Instant | 0 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.8 | 1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Largest error, m | 8.061 | 2.327 | 0.033 | 0.023 | 0.013 | 0.0044 | 0.009 | 0.028 | 0.047 |
+
+At the instant 0.1, equal weights would give c = 0.4, and the error would die out. It did not, so the late rays had more weight in some direction on that drive (inferred). The weights of the rays on that drive would settle it.
+
+The noise of the poses also goes into the velocity. For independent noise the variance of a pose grows by the factor `(1 - c) / ((1 + c) * (1 - 2 * c))` (derived). On two recordings of a truck that stands, c was at most 0.18 in size (measured on the library). That gives at most 9 % more variance (derived).
+
+`Odometry` therefore returns the pose in the middle of the scan, and the node takes it back to the stamp. The way back is the arc from the last pose at a stamp to the pose in the middle, at constant velocity. `Odometry` never sees the pose at the stamp, so this step feeds nothing back. Two kinds of poses stay in the middle of their scan, because no velocity is known for them. One is the pose of the first scan. The other is the pose of a scan whose stamp is not later than the last one. The node takes the middle of the scan as the time of such a pose, so the velocity of the next message covers the right time.
+
+The middle as the time of such a pose has a price, which shows after a stamp that jumps back. On the circle of the table the stamps jumped back by 5 s at one scan. The next table gives the errors of that scan and of the two after it, with the stamp and with the middle as the time of its pose (measured on the node).
+
+| Time of the pose | Error of the three poses, mm | Speed in the three messages, m/s |
+| --- | --- | --- |
+| Its stamp | 39.2, 3.6, 1.3 | 0, 0.64, 0.95 |
+| The middle of its scan | 39.2, 12.5, 6.6 | 0, 0.97, 1.06 |
+
+The true speed is 1 m/s. The node takes the middle, because a speed that is a third too low misleads whoever reads it, and an error of 12.5 mm is a quarter of what the sensor drives in half a turn of the scanner. The errors have one cause. Both the scan at the jump and the scan after it are matched as they came. The first held at about 0.39 of its turn and the second at about 0.36, while the node takes both for the middle (derived from the figures of the table). So it takes the second pose back too far. With the stamp as the time of the first pose it took the second one back by less, and the two faults nearly cancelled in the pose but not in the speed.
+
+Amelioration mode has no such loop, because its velocity comes from the wheel odometry. There the times count from the stamp.
+
+### What an uncorrected scan does to the odometry
+
+A scan and its keyframe are bent alike when the sensor moves at the same velocity and with the same heading. The two bends then cancel. They do not cancel when the sensor turned by the angle b since the keyframe.
+
+Let T be the time of one turn of a scanner that turns counter-clockwise. A direction in the room then comes earlier in the new scan than in the keyframe, by `T * b / (2 * pi)`. The match is off by the motion of the sensor in that time. With a turning rate w the angle b grows as `w * t`. The heading therefore drifts at the rate `-T * w^2 / (2 * pi)` (derived). This rate has the same sign for left and right curves, so the drift adds up. It holds no fitted number.
+
+The table compares this rate with recordings of two trucks, whose scanners both turn counter-clockwise. It gives the heading error at the end of each drive. The reference is a match of the scans against a map, and it is not a true pose. The columns with the errors are measured on the library.
+
+| Scanner | Derived drift | Error without the correction | Error with it |
+| --- | --- | --- | --- |
+| 3600 rays, 50 scans per second | -0.70 degrees | -0.72 degrees | +0.05 degrees |
+| 9000 rays, 12.5 scans per second, first drive | -2.15 degrees | -1.60 degrees | +0.06 degrees |
+| 9000 rays, 12.5 scans per second, second drive | -17.37 degrees | -14.38 degrees | +0.39 degrees |
+
+A second check on these three drives needs no map. It takes two scans from nearly the same place, and compares the path between them with a direct match of the two. The scans of that match are corrected with the wheel odometry. The median position error was 3.32, 8.41 and 19.63 cm without the correction, and 0.32, 1.39 and 2.80 cm with it (measured on the library).
+
+### What the correction gains
+
+The first table gives single matches with the true velocity, at random speeds up to 1.5 m/s and random turning rates up to 1 rad/s. The range noise is 0.01 m, and each row has 900 matches. A cell holds the median and the 95th percentile of the position error (measured on the library).
+
+| One turn of the scanner | Against | Without the correction | With it |
+| --- | --- | --- | --- |
+| 20 ms, 3600 rays | a map | 0.66 and 1.82 cm | 0.029 and 0.073 cm |
+| 20 ms, 3600 rays | a keyframe | 0.69 and 2.75 cm | 0.035 and 0.113 cm |
+| 80 ms, 9000 rays | a map | 2.33 and 6.90 cm | 0.013 and 0.037 cm |
+| 80 ms, 9000 rays | a keyframe | 2.41 and 10.11 cm | 0.011 and 0.079 cm |
+
+The second table gives the odometry on simulated drives of up to 500 m, with the velocity from its last two poses. A cell holds the median and the 95th percentile of the position error over 20 m of path (measured on the library). "Standing" means the same drive with scans that hold no motion.
+
+| One turn of the scanner | Range noise | Drives | Standing | Without the correction | With it |
+| --- | --- | --- | --- | --- | --- |
+| 20 ms, 3600 rays | 0.01 m | 9 | 0.43 and 6.36 cm | 3.50 and 12.42 cm | 0.54 and 5.44 cm |
+| 80 ms, 3600 rays | 0.01 m | 12 | 0.45 and 7.69 cm | 15.89 and 72.79 cm | 1.87 and 10.41 cm |
+| 80 ms, 3600 rays | 0.03 m | 12 | 2.73 and 14.61 cm | 14.84 and 66.90 cm | 3.65 and 16.79 cm |
+| 80 ms, 9000 rays | 0.01 m | 9 | 0.70 and 8.05 cm | 14.25 and 55.84 cm | 2.24 and 7.91 cm |
+
+At 80 ms the last column stays above the standing one. The simulated sensor starts and ends a turn within 20 ms, so the motion of the last scan is a poor guide there (inferred). Drives with a bounded turning acceleration would settle it.
+
+The third table gives the node, on the drive round the circle and on a robot at the same speed. A cell holds the position and the heading error. For odometry they are the largest over 149 scans (measured on the node).
+
+| Case | Without the correction | With it |
+| --- | --- | --- |
+| Odometry, the scan begins straight behind | 50.0 mm and 25.0 mrad | 4.5 mm and 2.0 mrad |
+| Odometry, the scan begins straight ahead | 58.6 mm and 25.3 mrad | 6.5 mm and 1.8 mrad |
+| Odometry, the scanner turns clockwise | 152.5 mm and 76.2 mrad | 8.6 mm and 3.0 mrad |
+| Amelioration, upright sensor | 51.5 mm and 21.1 mrad | 1.7 mm and 0.8 mrad |
+| Amelioration, sensor upside down | 46.0 mm and 28.4 mrad | 0.8 mm and 0.0 mrad |
+| Amelioration, three quarters of a turn | 24.8 mm and 18.4 mrad | 2.1 mm and 0.2 mrad |
+
+A standing sensor gains nothing. In simulation its root mean square position error was 1.013 times the one without the correction. The 95 % interval is 0.974 to 1.053, so the two cannot be told apart (measured on the library).
+
+The correction costs little time. `scanFromOnePose` takes 0.26 ms at 3600 rays and 0.67 ms at 9000 rays in the median (measured on the library). The machine ran other programs at the same time. A match of odometry mode at 3600 rays took 1.9 to 2.0 ms in the median, with the correction and without it (measured on the node). The time of a correction in amelioration mode was not measured on its own.
+
 ## Noise-free scans
 
 A simulator without noise can stop a match, because the library takes every limit from the median range difference.
@@ -534,6 +679,8 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 - A thin post that one ray meets gives a jump on both sides of that ray in the virtual scan. The rule for the slopes does not cut these jumps, because each excuses the other (derived).
 - A match with one to three measured rays returns a pose, although so few rays cannot fix it. Such a result has no covariance.
 - Turning on the spot in small rooms: each match turns a little too far, and the errors add up over many turns. The comparison of the starts gives the figures.
+- The correction of a scan trusts the times that the driver writes. The code does not find a wrong stamp or a wrong unit, and [the parameter page](parameters.md#corrects_sweep) gives the errors.
+- The correction is late by one scan when the velocity changes, and the first two scans have none. A sensor that already moves at its first scan keeps an error, see [Limits of odometry mode](odometry-limits.md#a-sensor-that-moves-during-a-scan).
 - Without noise and along parallel walls, a match returns the pose at which its stages began.
 - The library does not mark a result that lies on the bounds. The node does, and the part on [results on the bounds](#results-on-the-bounds) says what its warning is worth.
 
@@ -653,6 +800,7 @@ The launch tests start the node and drive it through its topics and services. Th
 - They check the topics, the services and the frames of each mode, and the two modes side by side. The messages on `lo_topic` have to name the frame of the scan, and the transform the frame of the node's own.
 - They run the odometry on simulated drives with known poses. Some drives begin with a scan of a third of a turn, or have wheel odometry that begins anew elsewhere.
 - They correct a displaced estimate, also with a sensor that is turned, moved or mounted upside down on the robot.
+- They run both modes on scans of a sensor that moves during each scan, on ROS domain 86. The scans begin behind or ahead, run either way round, or cover three quarters of a turn. One drive starts its matches from the wheel odometry alone, with `xy_bound` at 0.05 m and scans that begin ahead. Another lays its scans out at half of their rays. One case reads the first speed of a sensor that already moves, and another the speed after a stamp that jumps back. The bounds are 15 mm and 6 mrad. The largest error with the correction is 8.6 mm and 3.0 mrad, and the smallest one without it is 24.8 mm and 18.4 mrad (measured). A scan with a `time_increment` of 0 has to give the same pose as a node with the setting off, to the last bit. Four tests in `test_scan_layout.cpp` call `scanFromOnePose` on its own. They check that the scan of a standing sensor stays as it came, and that eight motions of the sensor each lead back to the scan of a standing one. They also check that a turn moves a missing ray along, and that the nearer of two end-points on one ray counts.
 - They run both modes and the start from the wheel odometry on one robot, whose transform tree places the sensor. The odometry may not cut the sensor off from the robot.
 - They move the sensor, or displace the estimate, by a little more than a bound. The node has to warn and to name the bound, in both modes. After a step within the bound no warning may come.
 - They check the covariance of each mode, and the squares of the bounds when a match has none.

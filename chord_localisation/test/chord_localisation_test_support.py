@@ -76,6 +76,8 @@ NARROW_RAYS = 271
 NARROW_FIRST_ANGLE = -math.pi * (NARROW_RAYS - 1) / SCAN_SIZE
 SETTLE = 1.5
 SERVICE_TIMEOUT = 20.0
+SHIPPED_START = {'keyframe_distance': 0.50, 'keyframe_angle': 0.0873,
+                 'start_from_previous_motion': True}
 
 FIRST_STAMP = (1700000000, 0)
 SECOND_STAMP = (1700000000, 100000000)
@@ -234,9 +236,9 @@ def scan_message(stamp, ranges, size=SCAN_SIZE, first_angle=-math.pi,
 
 def scans_with_unusable_angles(stamp):
     """
-    Return scans whose rays cannot be laid out over a turn, each with a name.
+    Return scans whose rays have no usable angles or times, each with a name.
 
-    Each name is the field of the scan at fault. The angles are what a driver
+    Each name is the field of the scan at fault. The values are what a driver
     that fills the wrong field, or none, may send.
     """
     angles = (('angle_increment', 0.0, 1e-12, SCAN_SIZE),
@@ -252,6 +254,10 @@ def scans_with_unusable_angles(stamp):
         scan.angle_min = first_angle
         scan.angle_increment = increment
         scans.append((name, scan))
+    for time_increment in (float('inf'), float('nan')):
+        scan = scan_message(stamp, [2.0] * SCAN_SIZE)
+        scan.time_increment = time_increment
+        scans.append(('time_increment', scan))
     return scans
 
 

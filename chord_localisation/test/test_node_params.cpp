@@ -283,6 +283,11 @@ TEST(NodeParameters, AFrameNameBeginningWithASlashIsRefused)
 
   EXPECT_THROW(
     Interface{inAmeliorationModeWith({
+        rclcpp::Parameter("odom_frame_id", "/odom")})},
+    std::invalid_argument);
+
+  EXPECT_THROW(
+    Interface{inAmeliorationModeWith({
         rclcpp::Parameter("estimate_frame_id", "")})},
     std::invalid_argument);
 }

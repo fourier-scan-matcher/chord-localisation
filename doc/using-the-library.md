@@ -86,6 +86,38 @@ The fourth argument of `match` is the standard deviation of the noise on the dif
 
 The covariance is a 3 by 3 matrix in x, y and heading, in square metres, metres times radians and square radians. It says how far the noise of the ranges moves the pose. It takes the reference as right, so it does not include the errors of a map. The covariance is an `std::optional` too, and it is empty when the rays do not fix the pose, for example when three rays or fewer agree with the reference.
 
+## A scan of a lidar that moves
+
+A lidar takes the rays of a scan one after the other. When the lidar moves meanwhile, each range starts from another place, and the scan comes out bent. The library matches a scan as it is, and corrects it only when you ask for that. [How CHORD works](chord.md#a-scanner-that-moves-during-a-scan) explains the correction.
+
+For a single match, call `scanFromOnePose` of `chord_localisation/scan_layout.hpp` before `match`. It needs the velocity of the lidar and the times of the rays:
+
+```cpp
+const double turn_s = 0.1;
+const double spacing_s = turn_s / static_cast<double>(scan.size());
+const Pose velocity{1.0, 0.0, 0.5};
+const RayTimes ray_times{0.0, spacing_s};
+
+const std::vector<double> still =
+  scanFromOnePose(scan, velocity, ray_times);
+```
+
+The velocity is in the frame of the lidar, in metres and radians per second. In the example the lidar drives straight ahead at 1 m/s and turns to the left at 0.5 rad/s. `first_s` of `RayTimes` is the time of ray 0, and `spacing_s` is the time from each ray to the next one counter-clockwise. Both are in seconds, and they count from the instant whose pose you want. With 0 for ray 0, a match of `still` gives the pose at the first ray.
+
+The times are one line over the whole turn. The lidar therefore has to begin its turn at ray 0, which points straight behind. When it turns clockwise, it has to begin at the last ray, and `spacing_s` is negative. For a lidar that begins elsewhere, the scan and the velocity have to be turned first. [Maintaining CHORD](chord_maintenance.md#how-the-times-become-one-line) says how the node does this.
+
+The class `Odometry` of `chord_localisation/odometry.hpp` corrects each scan by the motion between its last two poses when `corrects_sweep` is set. This setting is off by default in the library, and on in the node. Give each scan its times in `ray_times`, counted from the middle of the turn:
+
+```cpp
+OdometrySettings settings;
+settings.corrects_sweep = true;
+
+const StampedScan stamped{stamp_s, scan, std::nullopt,
+  {-0.5 * turn_s, spacing_s}};
+```
+
+The pose that `process` returns is then the one in the middle of the turn. Do not count from the first ray here, because the error of the odometry can then grow from scan to scan. [Maintaining CHORD](chord_maintenance.md#why-the-odometry-counts-the-times-from-the-middle) gives the reason. By default all times are 0, and such a scan is matched as it is.
+
 ## Threads
 
 Each thread needs a `JointEstimator` of its own. Threads may make and destroy their estimators at the same time. A program that also calls FFTW itself has to keep its own calls apart from that, as the section [FFTW and threads](#fftw-and-threads) says.

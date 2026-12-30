@@ -57,6 +57,7 @@ from chord_localisation_test_support import (
     SENSOR_FRAME,
     SETTLE,
     shipped_parameters,
+    SHIPPED_START,
     stamp_of,
     STEP_TOLERANCE,
     TURN_TOLERANCE,
@@ -103,8 +104,6 @@ REST = (3.0, 2.5, 0.0)
 
 RAYS_OF_A_THIRD = SCAN_SIZE // 3
 SMALL_TURN = 0.05
-SHIPPED_START = {'keyframe_distance': 0.50, 'keyframe_angle': 0.0873,
-                 'start_from_previous_motion': True}
 # The most scans that a best effort publisher sends.
 LOSSY_SCANS = 10
 STEP = 0.1

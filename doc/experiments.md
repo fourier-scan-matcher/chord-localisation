@@ -15,7 +15,7 @@ Table of contents
 
 ## The setup
 
-Every run uses the matching code of version 1.0.0 and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The runs call the library without the node, with the match function that the node uses.
+Every run uses the matching code of version 1.0.0 and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The runs call the library without the node, with the match function that the node uses. They were made without the correction for the motion of the sensor during a scan. The shipped files now switch it on with [`corrects_sweep`](parameters.md#corrects_sweep), so the node of today can give other paths.
 
 ### The recordings of the trucks
 
@@ -122,4 +122,4 @@ The corrections against the map hardly change. The worst error is 3.6 cm.
 * The error of the odometry on a truck is a distance from a reference that the same method found in a map. It is not a distance from a true pose.
 * The corrections on a truck have no error figure at all.
 * Each drive ran once. A drive is one sample, and another path through the same map can give another result. [Limits of odometry mode](odometry-limits.md) counts lost drives over 216 simulated drives.
-* The node itself did not run. The runs called the library with the settings of the shipped files.
+* The node itself did not run. The runs called the library with the settings of the shipped files, but without the correction of `corrects_sweep`.

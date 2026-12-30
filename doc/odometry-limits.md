@@ -61,9 +61,19 @@ A smaller jump of the wheel odometry leaves the start inside the area that the k
 
 ## Stamps that jump back
 
-When a scan has a stamp that is not later than that of the last scan with a pose, the node does not know the time between the two. The match of that scan uses no previous motion, no wheel odometry and no speed limit. With either of the two starts from a motion switched on, it starts at the last pose. The velocity on `lo_topic` is 0. The scans after it are timed from it. After a jump of 100 s, every scan got a pose with the shipped odometry file, also with a `max_speed` of 2 (measured).
+When a scan has a stamp that is not later than that of the last scan with a pose, the node does not know the time between the two. The match of that scan does not start from the previous motion or from the wheel odometry. It has no speed limit either. With either of the two starts from a motion switched on, it starts at the last pose. The velocity on `lo_topic` is 0. The node also matches that scan as it came, without the correction for the motion of the sensor. The pose of that scan is the one in its middle (both read from the code). At 1 m/s and 10 scans per second, that one pose was 0.039 m off (measured). The scans after it are timed from its middle. The pose of the next scan was 0.013 m off, and its velocity was 0.97 m/s where the true one was 1 m/s (both measured). After a jump of 100 s, every scan got a pose with the shipped odometry file, also with a `max_speed` of 2 (measured).
 
 A recording that is played in a loop also puts the sensor back to where the recording began. The first match after the jump cannot reach that place when it lies beyond the bounds. In a loop whose beginning lay 1.1 m from its end, the node warned that the pose lay on the bound. The accumulated pose was still 0.20 m off after twelve more scans (measured). Launch the node again for each round of a recording.
+
+## A sensor that moves during a scan
+
+The node corrects each scan for the motion of the sensor while the scanner took it. Odometry mode takes that motion from its last two poses. It assumes that the sensor kept its speed and its turning rate. [`corrects_sweep`](parameters.md#corrects_sweep) switches the correction off, and its section says which drivers need that.
+
+The first two scans that the node uses are matched as they came, because no motion is known yet. The same holds for the scan after a match with no result, and for the scan after `stop` and `start`. It also holds for a scan whose stamp repeats or jumps back, and for the scan after it (all read from the code). A sensor that already moves at its first scan therefore keeps an error in its pose. At 1 m/s, 0.5 rad/s and 10 scans per second, the mean error of a simulated drive was 0.060 m and 0.031 rad. Without the correction it was 0.066 m and 0.033 rad (measured). Over the first 2 s the correction makes such a start worse. The mean error was then 0.042 m with it and 0.013 m without it (measured). The error without the correction starts smaller and grows with the drive. Let the sensor stand still when you call `start`.
+
+When the velocity changes, the correction is late by one scan. It also uses one velocity for the whole scan, so a change within the scan stays in it. A simulated sensor that sped up to 1 m/s was 18 mm off at most with an acceleration of 1 m/s^2. With 0.25 m/s^2 it was 10 mm (measured).
+
+The scans have to begin at the same `angle_min`. The node takes a change of that angle for a turn of the sensor. It then corrects the next scan by a motion that did not happen. With an `angle_min` that varied by up to 10 rays, the largest error was 0.126 m, against 0.053 m without the correction (measured). Set `corrects_sweep` to `false` for such a driver.
 
 ## A sensor that does not see a whole turn
 

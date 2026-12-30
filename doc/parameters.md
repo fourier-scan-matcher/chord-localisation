@@ -2,7 +2,7 @@
 
 This page gives the reasons behind several settings and the measurements that support them. The tables of the settings of the node, each with its meaning and its default, are in [Parameters](../README.md#parameters) in the README. The table of the settings of the CHORD estimate is [at the end of this page](#settings-of-the-chord-estimate), and [The settings](chord_maintenance.md#the-settings) on the maintenance page gives the reason for each of their defaults.
 
-"Measured" means that it was measured in simulation. "Derived" means that it follows by arithmetic from other statements.
+"Measured" means that it was measured in simulation. "Derived" means that it follows by arithmetic from other statements. "Read from the code" means that nobody has measured it.
 
 ## The two parameter files
 
@@ -36,11 +36,11 @@ If you run both modes at once, give the odometry node this copy too, with `param
 
 ## Frame ids and topic names
 
-Write frame ids without a leading slash, because tf2 rejects one. The node checks this for `odom_frame_id` and for the four frames of amelioration mode. In odometry mode it does not check `global_frame_id`, `base_frame_id` and `lo_frame_id`. It also checks every topic name of its mode, and refuses to start on one that no topic can have.
+Write frame ids without a leading slash, because tf2 rejects one. The node checks this for the four frames of amelioration mode, and for `odom_frame_id` when a setting of its mode uses that frame. In odometry mode it does not check `global_frame_id`, `base_frame_id` and `lo_frame_id`. It also checks every topic name of its mode, and refuses to start on one that no topic can have.
 
 ## How the rays of a scan are laid out
 
-In both modes, each ray of a scan is laid out over a whole turn by its own angle, which is `angle_min` plus the number of the ray times `angle_increment`. A direction that the sensor does not cover counts as missing. So does a range that is not finite, or that lies outside `range_min` to `range_max`. A missing ray takes no part in a match. Only in the early stages of a match are short runs of missing rays bridged by a straight wall, as `widest_bridge` says.
+In both modes, each ray of a scan is laid out over a whole turn by its own angle, which is `angle_min` plus the number of the ray times `angle_increment`. A direction that the sensor does not cover counts as missing. So does a range that is not finite, or that lies outside `range_min` to `range_max`. A missing ray takes no part in a match. Only in the early stages of a match are short runs of missing rays bridged by a straight wall, as `widest_bridge` says. With `corrects_sweep` on, the end-points are laid out a second time, where a sensor that stands still would see them.
 
 ## `size_scan`
 
@@ -50,11 +50,55 @@ The matcher does not use a scan as the sensor sends it. It first copies the scan
 
 With 0 the node keeps the sensor's own spacing. For example, a sensor that sends a ray every 0.25 degrees is matched at 1440 rays, because 360 / 0.25 = 1440 (derived). In odometry mode the first keyframe settles the number, and later scans are laid out at it. In amelioration mode every correction settles its own number.
 
-Any other value lays every scan out at that many rays. A lower value makes a match faster and coarser. With 720 in the example, two rays of the sensor fall on each direction, and only the ray that points closest to that direction is kept. A value above the one that 0 gives gains nothing, because some directions then get no ray and stay empty.
+Any other value lays every scan out at that many rays. A lower value makes a match faster and coarser. With 720 in the example, two rays of the sensor fall on each direction, and only the ray that points closest to that direction is kept. A value above the one that 0 gives gains nothing, because some directions then get no ray and stay empty. In odometry mode it also weakens the correction of [`corrects_sweep`](#corrects_sweep), which reads the slope of a wall from the directions on both sides of a ray, and finds none when one of them is empty (read from the code). On a simulated drive at 1 m/s and 0.5 rad/s, with scans of 360 rays, the largest position error was 31 mm with 720 and 4 mm with 0 (measured).
 
 The least value is twice the highest harmonic of `schedule` plus two, which is 130 with the default schedule, and the greatest value is 300000. The node refuses to start on a value outside of that. The same two numbers bound the rays to a whole turn that the scan itself has, whatever `size_scan` is, and a scan outside of them is refused.
 
 When a match takes longer than the time between its inputs, the node says so, at most every ten seconds, and names this setting.
+
+## `corrects_sweep`
+
+A scanner takes its rays one after the other. When the sensor moves, each ray starts from another place, and the scan comes out bent. With `corrects_sweep` on, the node takes that motion out of the scan before the match. The published pose is then the one at the stamp of the scan. With the setting off, it is about the one in the middle of the scan. The setting is on by default in both modes. [How CHORD works](chord.md#a-scanner-that-moves-during-a-scan) explains the method.
+
+Each mode has its own source for the motion during a scan. Odometry mode takes the motion between its last two poses. Amelioration mode reads the wheel odometry from the transform tree, see [The motion of the sensor during a scan](input-and-output.md#the-motion-of-the-sensor-during-a-scan). When a mode does not know the motion, it matches the scan as it came.
+
+The correction needs the right times in each scan. The stamp has to be the time of the first ray, and `time_increment` the time from one ray to the next, in seconds. [The times in the scans of a driver](troubleshooting.md#the-times-in-the-scans-of-a-driver) shows how to check both.
+
+The table gives the position error of the published pose for drivers that write other values (all measured). The simulated sensor drove at 1 m/s and turned at 0.5 rad/s. It gave 10 scans per second with 360 rays and a range noise of 1 cm. The error of odometry mode is the largest one over 149 scans, on a drive that began at rest. The error of amelioration mode is the mean over six poses.
+
+| What the driver writes | Odometry, off | Odometry, on | Amelioration, off | Amelioration, on |
+| --- | --- | --- | --- | --- |
+| The right values | 0.051 m | 0.007 m | 0.042 m | 0.001 m |
+| The stamp of the last ray | 0.150 m | 0.102 m | 0.063 m | 0.100 m |
+| The stamp of the middle of the turn | 0.102 m | 0.057 m | 0.018 m | 0.051 m |
+| A `time_increment` half as large as the right one | 0.051 m | 0.024 m | 0.041 m | 0.019 m |
+| A `time_increment` twice as large as the right one | 0.051 m | 0.060 m | 0.042 m | 0.045 m |
+| A `time_increment` in milliseconds | 0.051 m | 3.9 m, and 10 scans got no pose | 0.042 m | 0.042 m, after a wait of 0.1 s |
+| A `time_increment` in microseconds | 0.051 m | 141 scans got no pose | 0.042 m | 0.042 m, after a wait of 0.1 s |
+| An `angle_min` that varies by up to 1 ray | 0.053 m | 0.020 m | not measured | not measured |
+| An `angle_min` that varies by up to 10 rays | 0.053 m | 0.126 m | not measured | not measured |
+
+A driver may stamp a scan at its last ray. The pose is then late by one turn of the scanner, which is 0.1 m at 1 m/s and 10 scans per second. In amelioration mode this is worse than no correction, with 0.100 m against 0.063 m. The remedy is to correct the stamp in the driver. If you cannot do that, set `corrects_sweep` to `false` in amelioration mode. In odometry mode, leave it on. The error is larger there with the setting off, with 0.150 m against 0.102 m. The same holds for a driver that stamps the middle of the turn.
+
+A scanner or a simulator may take all rays at once and still fill in `time_increment`. The node then takes out a motion that is not in the scan. On the drive of the table the largest error in odometry mode was 0.051 m with the setting on and 0.004 m with it off (measured). Set it to `false` for such scans, in both modes.
+
+In amelioration mode, the corrected pose is the one at the stamp of the scan, and its message carries the stamp of the estimate. The two stamps are the same when the estimate was made from that scan. An estimate from another source, such as a filter that publishes at its own rate, can come later than the scan. The next table gives the mean position error over six poses at the stamp of the message, at 1 m/s, 0.5 rad/s and 10 scans per second (measured).
+
+| The estimate comes after the scan by | Off | On |
+| --- | --- | --- |
+| 0.00 s | 0.041 m | 0.002 m |
+| 0.02 s | 0.024 m | 0.020 m |
+| 0.03 s | 0.017 m | 0.030 m |
+| 0.05 s | 0.019 m | 0.050 m |
+| 0.10 s | 0.064 m | 0.100 m |
+| 0.15 s | 0.113 m | 0.150 m |
+| 0.20 s | 0.161 m | 0.181 m |
+
+Set `corrects_sweep` to `false` when your estimates come a quarter of a turn of the scanner or more after the scans. In the table, a quarter of a turn is 0.025 s. With an estimate 0.02 s after the scan the error is smaller with the setting on. With one 0.03 s after the scan it is smaller with the setting off.
+
+The node does not check the size of `time_increment`, so nothing guards against a wrong unit. Such a unit does the most harm in odometry mode. With a value in milliseconds the pose was up to 3.9 m off, and with one in microseconds nearly every scan got no pose. A value twice as large as the right one gave 0.060 m, which is more than the 0.051 m with the setting off. In amelioration mode, milliseconds and microseconds make the node ask for the wheel odometry of a time that has not come yet. The node waits for `tf_lookup_timeout`, warns, and matches the scan as it came. Correct the value in the driver, or set `corrects_sweep` to `false`.
+
+An `angle_min` that changes from scan to scan is a known limit of odometry mode. The node takes the change for a turn of the sensor and corrects the next scan by it. With changes of up to 10 rays the error was 0.126 m, against 0.053 m with the setting off. With changes of up to 1 ray the correction still helped. No value between the two was measured. Set `corrects_sweep` to `false` for a driver with larger changes than that. Amelioration mode lays out each scan on its own, so such a change does no harm there (read from the code).
 
 ## `range_noise`
 

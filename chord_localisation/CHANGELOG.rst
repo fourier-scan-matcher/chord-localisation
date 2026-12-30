@@ -4,6 +4,22 @@ Changelog for package chord_localisation
 
 Forthcoming
 -----------
+* Corrects each scan for the motion of the sensor while the scanner took it, in
+  both modes. The published pose is now the one at the stamp of the scan.
+  Before, it was about the one in the middle of the scan. The message of a
+  corrected pose still carries the stamp of the estimate. The new parameter
+  ``corrects_sweep`` switches the correction off, and it is on by default.
+* Reads the ``time_increment`` of a scan, and takes its stamp for the time of
+  the first ray. A driver that writes other values gives wrong poses. The page
+  ``doc/troubleshooting.md`` shows how to check a driver and what to set. With
+  ``corrects_sweep`` on, a scan whose ``time_increment`` is not finite is
+  refused.
+* Reads ``odom_frame_id`` in amelioration mode too. The motion of the sensor
+  during a scan comes from the wheel odometry there. Without the wheel odometry
+  the node warns and matches the scan as it came.
+* Adds ``scanFromOnePose`` and ``RayTimes`` to the library, and the fields
+  ``corrects_sweep`` and ``ray_times`` to its odometry. The library corrects no
+  scan by default.
 * Rewrites the comments of ``params_odometry.yaml`` and
   ``params_amelioration.yaml`` in plain words. Each comment says what the
   setting does and gives an example with numbers. No value changes.

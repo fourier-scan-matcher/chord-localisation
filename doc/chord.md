@@ -203,12 +203,33 @@ The result of a match never leaves the bounds around its start, so the start dec
 The odometry also handles these cases:
 
 - After a match with no result, the previous motion is forgotten. With the start from the previous motion, the next match begins at the last pose. With the start from the wheels, it begins from the wheels again. Without either, it begins at the keyframe as always.
-- When a stamp is not later than the one before it, the time between the two scans is unknown. That scan is matched without the previous motion, the wheels or the speed limits. It begins at the last pose when a start from a motion is switched on, and at the keyframe otherwise.
+- When a stamp is not later than the one before it, the time between the two scans is unknown. The match of that scan does not start from the previous motion or from the wheels, and has no speed limit. The scan is not corrected for the motion during its turn either. It begins at the last pose when a start from a motion is switched on, and at the keyframe otherwise.
 - When the start from the wheels gives no result, the scan is matched once more from the last pose. The motion beyond the bounds is then lost.
 - A scan whose end-points do not go around the sensor never becomes a keyframe.
 - A match that moves faster than the limits is refused, when the caller sets such limits.
 
 The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. It was run on 216 simulated drives. At a range noise of 0.01, 0.03 and 0.10 m, 1, 9 and 16 of them ended more than 1 m off (measured). Every scan of these drives got a pose. Only 5 of the 26 lost drives had a result on a bound, which is the one sign that the node warns of (measured). The page [Limits of odometry mode](odometry-limits.md) lists the limits of each start, and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
+
+## A scanner that moves during a scan
+
+A scanner takes the rays of a scan one after the other. The parts of this page so far treat a scan as if all its rays started from one pose. That is right for a scanner that stands still. A scanner that moves takes each ray from another place, and the scan comes out bent.
+
+For example, a scanner drives at 1 m/s towards a wall that is 3.00 m ahead, with another wall 3.00 m behind it. It turns 10 times per second. The first ray points straight behind and measures 3.00 m. The ray that points straight ahead comes 0.05 s later. The scanner is then 0.05 m nearer to the wall ahead, so this ray measures 2.95 m. The last ray comes after another 0.05 s and points almost straight behind again. It measures 3.10 m. The first and the last ray are neighbours, so the scan shows a step of 0.10 m in a flat wall (all derived).
+
+A match of a bent scan gives a pose near the one in the middle of the turn. A part of the bend stays in that pose as an error. In odometry this error adds up, because it turns the heading to the same side in left curves and in right curves (derived).
+
+CHORD can take the bend out before the match. It needs the time of each ray and the velocity of the scanner, and computes the scan that a scanner at one pose would take:
+
+1. The caller chooses the instant whose pose the scan gets, for example the time of the first ray.
+2. CHORD moves each end-point by the motion of the scanner between that instant and the time of the ray. In the example, the end-point straight ahead was 2.95 m from the scanner. The scanner was 0.05 m ahead of the first pose then, so this end-point lies 3.00 m ahead of that pose.
+3. The moved end-points do not lie on evenly spread rays any more. Each one goes to the nearest ray, and its range follows the wall to that ray.
+4. When several end-points go to one ray, the nearest one counts, because it hides the others. A ray to which none goes is missing.
+
+The scan itself does not tell the velocity. Against a map the caller has to give it, and the node reads it from the wheel odometry. In odometry it is the velocity between the last two poses, so no other input is needed. The odometry chooses the middle of the turn as its instant, because an error of the velocity then hardly moves the pose. [The maintenance page](chord_maintenance.md#why-the-odometry-counts-the-times-from-the-middle) gives the derivation.
+
+In simulation a scanner drove round a circle at 1 m/s and 0.5 rad/s, with 10 scans per second. The pose of the node was 50 mm off at most without the correction and 4.5 mm with it. With scans that the scanner took standing still at each pose, it was 3.9 mm (all measured on a development version).
+
+The node corrects its scans unless [`corrects_sweep`](parameters.md#corrects_sweep) is off. The library does so only when [the caller asks for it](using-the-library.md#a-scan-of-a-lidar-that-moves). [Limits of odometry mode](odometry-limits.md#a-sensor-that-moves-during-a-scan) says what the correction cannot do.
 
 ## How accurate it is
 

@@ -73,7 +73,7 @@ colcon build --packages-select chord_localisation
 
 ### Launch
 
-Two settings have to fit your sensor driver before the node receives a scan. They are `scan_topic`, which is `/base_scan` in the shipped files, and `scan_qos_reliability`, which is `reliable` there. [The settings that have to fit your sensor driver](doc/parameters.md#the-settings-that-have-to-fit-your-sensor-driver) shows how to check your driver and how to start the node with a copy of the shipped file.
+Two settings have to fit your sensor driver before the node receives a scan. They are `scan_topic`, which is `/base_scan` in the shipped files, and `scan_qos_reliability`, which is `reliable` there. [The settings that have to fit your sensor driver](doc/parameters.md#the-settings-that-have-to-fit-your-sensor-driver) shows how to check your driver and how to start the node with a copy of the shipped file. The node also uses the time of each ray in a scan. [The times in the scans of a driver](doc/troubleshooting.md#the-times-in-the-scans-of-a-driver) shows how to check that your driver gives the right ones.
 
 Without arguments, the launch file starts odometry mode with the shipped file:
 
@@ -155,6 +155,8 @@ An estimate arrives, and the node reports where the robot was. An estimate trigg
 
 **A transform is required.** The node looks up `robot_frame_id`, which is `base_footprint` by default, against the frame that the scan names. Without that transform in the tree, every correction is refused.
 
+The wheel odometry in the transform tree is optional. With it, the node corrects the scan for the motion of the sensor during the scan, see [The motion of the sensor during a scan](doc/input-and-output.md#the-motion-of-the-sensor-during-a-scan).
+
 | Direction | Topic | Type | What |
 | --- | --- | --- | --- |
 | in | `scan_topic` | `sensor_msgs/msg/LaserScan` | The scans are read here, of a whole turn or less and centred on the heading of the sensor. |
@@ -199,6 +201,7 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `global_frame_id` | The frame of the published poses. In amelioration mode it is also the frame of the map. | `map` |
 | `base_frame_id` | The child of the transform that odometry mode publishes in `lo_frame_id`. By default it is a frame of the node's own and not that of the sensor, see [The transform of odometry mode](doc/input-and-output.md#the-transform-of-odometry-mode). Amelioration mode does not use this setting. | `<node name>/sensor` |
 | `size_scan` | The number of rays that the matcher works with, counted around a full circle. With 0 the node keeps the sensor's own spacing, so a sensor with a ray every 0.25 degrees is matched at 1440 rays. A lower number makes a match faster and coarser. | 0 |
+| `corrects_sweep` | Corrects each scan for the motion of the sensor while the scanner took it. The published pose is then the one at the stamp of the scan. The driver has to give the right stamp and the right `time_increment` for this. [`corrects_sweep`](doc/parameters.md#corrects_sweep) says what wrong ones do and when to switch the correction off. | `true` |
 | `xy_bound` | How far a match may move the pose away from the pose that it starts at, along x and along y, in metres. With 0.2, a match that starts at x = 1.0 m ends at an x from 0.8 to 1.2 m. | 0.2 |
 | `t_bound` | How far a match may turn the pose away from the heading that it starts at, in radians. 0.786 is about 45 degrees. | 0.786 |
 | `range_noise` | The noise of one range of the sensor, in metres, as a standard deviation. It is optional, and 0 means that it is not given. A value above 0 switches on a check of every result, the acceptance test, see [`range_noise`](doc/parameters.md#range_noise). | 0.0 |
@@ -206,7 +209,8 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `rng_seed` | The seed of the random poses from which a match starts again. 0 draws the seed from hardware entropy. Without `range_noise` it has no effect. | 0 |
 | `scan_qos_reliability` | `reliable` or `best_effort`. Any other value is refused at start. Sensor drivers commonly publish `best_effort`, and a `reliable` subscription receives nothing from them. | `reliable` |
 | `scan_qos_depth` | The depth of the queue of the subscription to the scans. A negative value is refused at start. | 1 |
-| `tf_lookup_timeout` | The longest wait for a transform, in seconds. In amelioration mode it is the wait for the place of the sensor on the robot. In odometry mode it is read only with `start_from_wheel_odometry`. | 0.1 |
+| `odom_frame_id` | The frame of the wheel odometry. Odometry mode reads it only with `start_from_wheel_odometry`, and amelioration mode only with `corrects_sweep`. | `odom` |
+| `tf_lookup_timeout` | The longest wait for a transform, in seconds. In amelioration mode it limits the wait for the place of the sensor on the robot, and for each lookup of the wheel odometry. In odometry mode it is read only with `start_from_wheel_odometry`. | 0.1 |
 
 Write frame ids without a leading slash, because tf2 rejects one.
 
@@ -224,7 +228,6 @@ Write frame ids without a leading slash, because tf2 rejects one.
 | `keyframe_angle` | How far a match has to be turned from the keyframe, in radians, for its scan to become the new keyframe. With 0 every scan becomes the keyframe, whatever `keyframe_distance` is. | 0.0 |
 | `start_from_previous_motion` | Starts each match where the sensor would be if it had kept its last speed and turning rate since the last scan that got a pose. While no previous motion is known, a match starts at the last pose. When it is off, each match starts at the pose of the keyframe, unless `start_from_wheel_odometry` is on. | `false` |
 | `start_from_wheel_odometry` | Starts each match from the motion of the wheel odometry since the last scan that got a pose. The node reads it from the transform tree, as the place of the scan's frame in `odom_frame_id` at the stamp of each scan. A scan that the tree cannot place starts as `start_from_previous_motion` says, and so does the scan after it. While the tree holds no route between the two frames, a scan does not wait. | `false` |
-| `odom_frame_id` | The frame of the wheel odometry. It is read only with `start_from_wheel_odometry`. | `odom` |
 | `max_speed` | The fastest that the sensor can move, in metres per second. A match that moves it faster since the last scan that got a pose is refused. A scan whose stamp is not later than that of the last one is not checked. 0 sets no limit. | 0.0 |
 | `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0 sets no limit. | 0.0 |
 | `jump_edges` | `unseen` or `walls`. What the matcher makes of an edge of the keyframe that runs from a near wall to a far wall behind it, such as at the corner of a pillar. `unseen` takes the edge for a place that the keyframe did not see, and `walls` takes it for a wall. `unseen` gave the lower error, see [An earlier scan](doc/chord.md#an-earlier-scan). | `unseen` |
@@ -262,6 +265,7 @@ These settings belong to the matching method, and both modes read them. You shou
 | A correction is refused because the estimate names another frame | the frame of the estimate against `global_frame_id` |
 | A correction is refused because the place of the sensor on the robot cannot be read | the transform between `robot_frame_id` and the frame of the scan |
 | The log says that the published pose lies on the bound | the pose, which may be wrong. The start of the match can lie further from the true pose than `xy_bound` or `t_bound` |
+| The pose lies behind the sensor while it drives, or the odometry is lost soon after `start` | the stamp and the `time_increment` of the scans, see [The times in the scans of a driver](doc/troubleshooting.md#the-times-in-the-scans-of-a-driver) |
 
 A refused correction publishes no pose. The reason is a sentence. `correct_once` returns it as its message. For an estimate that arrived on the topic, the node logs it as a warning, at most every ten seconds. [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose. It also says how far you can rely on the warning about the bounds.
 
