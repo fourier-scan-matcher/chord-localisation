@@ -382,6 +382,10 @@ class SchedulePass
    * value is given. */
   double limitFor(double median_difference_m) const;
 
+  /** @brief Returns the limit on absolute range differences that comes from
+   * the median of those within the limit itself, and reorders them. */
+  double settledLimit(std::span<double> differences) const;
+
   /** @brief Returns the mean over the rays that neither scan misses of the
    * squared range differences to a virtual scan, each cut to the limit. That
    * of no ray is infinite. */
@@ -829,6 +833,28 @@ double SchedulePass::limitFor(double median_difference_m) const
     median_difference_m;
 }
 
+/**
+ * @details Wrong rays raise the median of all differences, and with it the
+ * limit. The limit is therefore taken again from the differences within it,
+ * until it falls no further.
+ */
+double SchedulePass::settledLimit(std::span<double> differences) const
+{
+  double limit = limitFor(median(differences));
+  while (true)
+  {
+    const std::size_t count = moveToFront(differences,
+      [limit](double difference) { return difference <= limit; });
+    differences = differences.first(count);
+    const double next = limitFor(median(differences));
+    if (!(next < limit))
+    {
+      return limit;
+    }
+    limit = next;
+  }
+}
+
 double SchedulePass::cutCost(std::span<const double> virtual_scan,
   std::span<const double> known) const
 {
@@ -862,7 +888,8 @@ double SchedulePass::cutCost(std::span<const double> virtual_scan,
  * wide limit of its own. The limit is that of the candidate with the least
  * median difference, which is the one whose better half of the rays fits
  * closest. That candidate wins when costs are equal, as they all are when it
- * fits without any difference and the limit is 0.
+ * fits without any difference and the limit is 0. The last stage gets the
+ * settled limit of the winner.
  */
 void SchedulePass::takeBestCandidate()
 {
@@ -890,7 +917,7 @@ void SchedulePass::takeBestCandidate()
       best = &candidate;
     }
   }
-  limit_ = limitFor(best->median_difference_m);
+  limit_ = settledLimit(differencesTo(best->scan, best->known));
   moveTo(best->pose, best->scan, best->known);
 }
 

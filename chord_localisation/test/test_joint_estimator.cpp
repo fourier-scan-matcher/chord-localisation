@@ -33,6 +33,7 @@
 #include <vector>
 
 #include <Eigen/Core>
+#include <Eigen/LU>
 #include <gtest/gtest.h>
 
 #include "rooms.hpp"
@@ -964,6 +965,112 @@ TEST(Solve, HasNoCovarianceFromThreeRays)
   EXPECT_FALSE(estimator.solve(scanOf(3), {irregularRoom()}, truth, truth)
     .covariance.has_value());
 }
+
+/** @brief Returns the covariance of a pose that the rays of a scan within a
+ * list fix, from their noise and from the central differences of the cast by
+ * the pose. It is that of a least-squares fit of the pose to these rays. */
+Eigen::Matrix3d covarianceOfFit(const Pose& pose,
+  const std::vector<std::size_t>& rays, double range_noise_m)
+{
+  const double step = 1e-5;
+  const std::vector<std::vector<double>> after{
+    cleanScan({pose.x + step, pose.y, pose.heading}),
+    cleanScan({pose.x, pose.y + step, pose.heading}),
+    cleanScan({pose.x, pose.y, pose.heading + step})};
+  const std::vector<std::vector<double>> before{
+    cleanScan({pose.x - step, pose.y, pose.heading}),
+    cleanScan({pose.x, pose.y - step, pose.heading}),
+    cleanScan({pose.x, pose.y, pose.heading - step})};
+  Eigen::Matrix3d information = Eigen::Matrix3d::Zero();
+  for (const std::size_t ray : rays)
+  {
+    Eigen::Vector3d change;
+    for (std::size_t i = 0; i < after.size(); ++i)
+    {
+      change[static_cast<Eigen::Index>(i)] =
+        (after[i][ray] - before[i][ray]) / (2.0 * step);
+    }
+    information += change * change.transpose();
+  }
+  return range_noise_m * range_noise_m * information.inverse();
+}
+
+/** @brief The share of the rays that end at something before the walls, and
+ * the share that end at a wall which moved back. */
+struct WrongShares
+{
+  double hidden;
+  double moved;
+};
+
+class SolveWithUnexplainedRays : public ::testing::TestWithParam<WrongShares>
+{
+};
+
+/**
+ * @brief The pose stays within four deviations of the noise when the reference
+ * does not explain a block of the rays, here up to 45 % of them. The deviation
+ * is that of a least-squares fit to the other rays alone.
+ *
+ * @details The wrong rays widen the limit that the median of all range
+ * differences gives. At 45 % the median is the quantile 0.5 / 0.55 of the sizes
+ * of the right ones, which is 1.69 deviations of the noise in place of 0.67.
+ * The limit is then 10 deviations in place of 4, and the wall that moved lies
+ * right there. It pulls the pose unless the last stage takes its limit from the
+ * rays within the limit. Half of all rays is where every such rule breaks down.
+ */
+TEST_P(SolveWithUnexplainedRays, StaysWithinNoiseOfOtherRays)
+{
+  const Pose truth{2.6, 1.9, 0.4};
+  const double range_noise_m = 0.01;
+  const double hidden_by_m = 1.0;
+  const double median_at_most_wrong = 1.69;
+  const Parameters parameters;
+  const double moved_by_m = parameters.limit_deviations * median_to_deviation *
+    median_at_most_wrong * range_noise_m;
+  const double deviations = 4.0;
+  const std::size_t draws = 100;
+  const std::size_t first_wrong = 60;
+  const auto raysOf = [](double share)
+  {
+    return static_cast<std::size_t>(share * static_cast<double>(ray_count));
+  };
+  const std::size_t first_moved = first_wrong + raysOf(GetParam().hidden);
+  const std::size_t first_right = first_moved + raysOf(GetParam().moved);
+  std::vector<double> disturbed = cleanScan(truth);
+  std::vector<std::size_t> right_rays;
+  for (std::size_t ray = 0; ray < ray_count; ++ray)
+  {
+    const bool is_right = ray < first_wrong || ray >= first_right;
+    if (is_right)
+    {
+      right_rays.push_back(ray);
+      continue;
+    }
+    disturbed[ray] += ray < first_moved ? -hidden_by_m : moved_by_m;
+  }
+  const Eigen::Matrix3d covariance =
+    covarianceOfFit(truth, right_rays, range_noise_m);
+  const double limit_m =
+    deviations * std::sqrt(covariance(0, 0) + covariance(1, 1));
+  const double limit_rad = deviations * std::sqrt(covariance(2, 2));
+  std::mt19937_64 engine(5);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(parameters, ray_count);
+
+  for (std::size_t i = 0; i < draws; ++i)
+  {
+    SCOPED_TRACE(i);
+    std::vector<double> scan = disturbed;
+    addNoise(scan, noise, engine);
+    expectPose(estimator.solve(scan, {irregularRoom()}, truth, truth).pose,
+      truth, limit_m, limit_rad);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(Shares, SolveWithUnexplainedRays, ::testing::Values(
+  WrongShares{0.0, 0.0}, WrongShares{0.2, 0.0}, WrongShares{0.4, 0.0},
+  WrongShares{0.4, 0.05}));
 
 /** @brief Returns the irregular room with every wall moved inwards. Each corner
  * goes to where the two moved walls cross. */
