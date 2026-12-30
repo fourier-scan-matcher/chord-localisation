@@ -144,10 +144,12 @@ struct Estimate
   double casting_s;
   /** @brief The covariance of the pose in x, y and heading, in square
    * metres, metres times radians and square radians. It says how far the
-   * noise of the ranges moves the pose, and it takes the reference as right.
-   * A result has none when its limit is 0 or not finite, when three rays or
-   * fewer lie within the limit, or when these rays do not fix the pose. It has
-   * none either when one ray alone fixes a direction. */
+   * noise of the ranges moves the pose, and it takes the reference as right
+   * but for the depth of its walls, when the last stage solves it. A result has
+   * none when its limit is 0 or not finite, or when the rays within the limit
+   * do not fix the pose. It has none either when one ray alone fixes a
+   * direction. So a covariance takes at least four rays, and five with the
+   * depth. */
   std::optional<Eigen::Matrix3d> covariance{};
   /** @brief How far the walls of the reference lie behind their drawn place,
    * as the last stage found it, in metres. A result has none when the
@@ -280,8 +282,8 @@ class JointEstimator
  * The end-point of a ray moves onto the straight wall that fits the end-points
  * around it, where these agree with a wall to within `limit_deviations`
  * deviations of the noise of the scan. The wall is no wider than it takes to
- * keep the noise from tilting the edges of the ring. A scan without noise keeps
- * its end-points.
+ * keep the noise from tilting the edges of the ring. The noise is estimated
+ * from the scan, and a scan whose estimate is 0 keeps its end-points.
  *
  * A run of missing rays gets an edge that counts as a wall when it spans at
  * most `widest_bridge_rad`, from the measured ray before it to the one after

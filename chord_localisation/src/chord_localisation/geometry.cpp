@@ -380,11 +380,11 @@ std::optional<FittedWall> fittedWall(const PointSums& before,
  * of neighbouring rays agree with a straight wall.
  *
  * @details The window of rays around a ray doubles until the noise tilts its
- * wall by less than half a right angle, taken at one deviation, or until its
- * range disagrees with that of a narrower window by more than
- * `limit_deviations` deviations of their difference. A window with fewer than
- * `least_wall_rays` measured rays decides nothing, because its wall goes
- * through its end-points. The widest window spans half a turn, since no
+ * wall by less than half a right angle, taken at one deviation and in the mean
+ * of both signs, or until its range disagrees with that of a narrower window by
+ * more than `limit_deviations` deviations of their difference. A window with
+ * fewer than `least_wall_rays` measured rays decides nothing, because its wall
+ * goes through its end-points. The widest window spans half a turn, since no
  * straight wall spans more. The page `doc/chord_maintenance.md` derives both
  * rules.
  */
@@ -526,8 +526,9 @@ const std::vector<Point>& rayDirections(std::size_t ray_count)
  * It keeps the nearest wall, the nearest gap and the nearest jump of a ray
  * apart, as inverse ranges until the last edge. A ray with a gap before its
  * wall stops at that gap. A ray through the end that a wall and a gap share
- * stops at the wall, whatever the rounding. Seen from outside the outline, a
- * ray can also miss every edge.
+ * stops at the wall, unless rounding sends it to the gap. The share of such
+ * rays grows with the number of rays and with the distance of the outline from
+ * the origin. Seen from outside the outline, a ray can also miss every edge.
  */
 void castScan(const Pose& pose, const Reference& reference,
   std::span<double> ranges, std::span<double> known, JumpEdges jump_edges)

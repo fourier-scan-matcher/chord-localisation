@@ -51,9 +51,12 @@ struct OccupancyGrid
  *
  * The boundary is drawn with as few straight parts as fit its cells, at any
  * angle to the rows. Each part runs along the line that lies closest to the
- * middles of the cells that block a ray there. A part beside occupied cells is
- * a wall. A part beside unknown cells or beside the end of the grid is a gap. A
- * single cell with free cells on all four sides keeps these sides.
+ * middles of the cells that block a ray there. When that line passes the middle
+ * of a free cell or of a cell behind the wall, the part runs along the middle
+ * one of the lines that cross all its cells. A part beside occupied cells is a
+ * wall. A part beside unknown cells or beside the end of the grid is a gap. A
+ * single cell with free cells all around it, also at its corners, keeps its
+ * four sides.
  *
  * A free area that no occupied cell borders is left out, because no ray from
  * there meets a wall. The middle of every other free cell lies inside, and no

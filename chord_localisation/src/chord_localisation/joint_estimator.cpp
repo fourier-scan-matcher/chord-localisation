@@ -513,7 +513,8 @@ class SchedulePass
   std::vector<Candidate> candidates_;
   /** @brief The limit on a range difference, in metres. The search for the
    * heading sets it, then the stages at every pose that they reach, and last
-   * the choice of the pose. The last stage keeps it. */
+   * the choice of the pose. The last stage keeps it, or lowers it once when it
+   * begins to solve the depth of the walls. */
   double limit_;
   HarmonicJacobian jacobian_;
   std::vector<double> trial_scan_;

@@ -101,7 +101,9 @@ struct ScanSlopes
  * @param[in]  ranges  The scan. Every range is positive and finite.
  * @param[in]  limit_m The limit on a range difference, in metres. It may be
  * infinite.
- * @param[out] slopes  The slopes. Its two lists already have one entry per ray.
+ * @param[out] slopes  The slopes. Its lists `range` and `relative` already
+ * have one entry per ray. The list `depth` has as many, or none when no depth
+ * is solved.
  */
 void limitedSlopes(std::span<const double> ranges, double limit_m,
   ScanSlopes& slopes);
