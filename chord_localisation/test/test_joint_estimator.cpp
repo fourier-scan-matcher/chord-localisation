@@ -801,6 +801,50 @@ TEST(Solve, FitsNoWorseThanItsStart)
 }
 
 /**
+ * @brief A pass chooses its pose by the first limit, and the limit settles only
+ * after that. The start is the true pose, but 35 % of the ranges are too short.
+ * The end of the one stage then fits better than the start by the first limit,
+ * and worse by the limit that settles at the start. The test computes the first
+ * limit as FitsNoWorseThanItsStart does, and takes the other one from the noise
+ * of the right rays.
+ */
+TEST(Solve, ChoosesPoseBeforeLimitSettles)
+{
+  Parameters parameters;
+  parameters.schedule = {parameters.schedule.back()};
+  parameters.last_stage_steps = 0;
+  const Pose truth{2.6, 1.9, 0.4};
+  const double range_noise_m = 0.03;
+  const double shortening_m = 0.2;
+  const std::size_t short_ray_count = 35 * ray_count / 100;
+  const double limit_at_start_m = parameters.limit_deviations * range_noise_m;
+  const std::size_t draws = 100;
+  std::mt19937_64 engine(1);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(parameters, ray_count);
+
+  for (std::size_t i = 0; i < draws; ++i)
+  {
+    std::vector<double> scan = cleanScan(truth);
+    for (std::size_t ray = 0; ray < short_ray_count; ++ray)
+    {
+      scan[first_wrong_ray + ray] -= shortening_m;
+    }
+    addNoise(scan, noise, engine);
+    const Estimate estimate = estimator.solve(scan, {irregularRoom()}, truth,
+      truth);
+    const double first_limit_m = std::min(
+      limitOf(scan, estimate.scan, parameters),
+      limitOf(scan, cleanScan(truth), parameters));
+
+    EXPECT_LT(limitedCost(scan, estimate.scan, first_limit_m),
+      limitedCost(scan, cleanScan(truth), first_limit_m)) << "draw " << i;
+    EXPECT_GT(limitedCost(scan, estimate.scan, limit_at_start_m),
+      limitedCost(scan, cleanScan(truth), limit_at_start_m)) << "draw " << i;
+  }
+}
+
+/**
  * @brief The last stage takes a step that is too short for the stages. From
  * half the step at which a stage ends beside the true pose, solve ends at less
  * than a tenth of that distance. A few ranges far too long do not change

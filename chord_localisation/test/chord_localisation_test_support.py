@@ -385,7 +385,7 @@ class NodeHarness(Node):
 class Harness(NodeHarness):
     """Drives a node in odometry mode and collects everything it publishes."""
 
-    def __init__(self, node_name=NODE_NAME):
+    def __init__(self, node_name=NODE_NAME, scan_topic='/base_scan'):
         super().__init__(node_name, ('start', 'stop',
                                      'clear_estimated_trajectory',
                                      'set_initial_pose'))
@@ -406,7 +406,7 @@ class Harness(NodeHarness):
                                  self.paths.append, qos)
         self.create_subscription(TFMessage, '/tf', self.transforms.append, qos)
 
-        self.scan_publisher = self.create_publisher(LaserScan, '/base_scan', 1)
+        self.scan_publisher = self.create_publisher(LaserScan, scan_topic, 1)
         self.initial_pose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, '/%s/initial_pose' % node_name, 1)
 

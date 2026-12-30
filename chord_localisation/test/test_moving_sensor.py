@@ -107,12 +107,6 @@ REFUSED_NODE = 'chord_localisation_refused'
 AMELIORATION_NODE = 'chord_localisation_amelioration'
 UNCORRECTED_AMELIORATION_NODE = 'chord_localisation_uncorrected_amelioration'
 NO_WHEELS_NODE = 'chord_localisation_no_wheels'
-# The first node reads the topic of the shipped parameters.
-ESTIMATE_TOPICS = {
-    AMELIORATION_NODE: '/amcl_pose',
-    UNCORRECTED_AMELIORATION_NODE: '/estimate_for_uncorrected',
-    NO_WHEELS_NODE: '/estimate_for_no_wheels',
-}
 
 SPEED = 1.0
 TURN_RATE = 0.5
@@ -145,24 +139,56 @@ TIMEOUT = 1.0
 ANSWER_BOUND = 0.5 * TIMEOUT
 
 
+def topics_of(node_name):
+    """
+    Return the topic of the scans and that of the estimates of a node.
+
+    Each node has topics of its own, because a message that is still on its way
+    must not reach the node that a test starts next. The two nodes with the
+    shipped parameters keep the topics that these parameters name.
+    """
+    if node_name in (NODE_NAME, AMELIORATION_NODE):
+        return '/base_scan', '/amcl_pose'
+    return '/%s/scan' % node_name, '/%s/estimate' % node_name
+
+
+def node_on_own_topics(parameters, name):
+    """Return the launch action of a node that reads the topics of its name."""
+    scan_topic, estimate_topic = topics_of(name)
+    return interface_node({**parameters, 'scan_topic': scan_topic,
+                           'pose_estimate_input_topic': estimate_topic}, name)
+
+
+def harness_of(node_name):
+    """Return the harness of a node in odometry mode."""
+    scan_topic, _ = topics_of(node_name)
+    return Harness(node_name, scan_topic)
+
+
+def amelioration_harness_of(node_name):
+    """Return the harness of a node in amelioration mode."""
+    scan_topic, estimate_topic = topics_of(node_name)
+    return AmeliorationHarness(node_name, estimate_topic, scan_topic)
+
+
 @pytest.mark.launch_test
 def generate_test_description():
     odometry = {'mode': 'odometry', **SHIPPED_START}
     amelioration = {'mode': 'amelioration', 'odom_frame_id': ODOM_FRAME}
     nodes = {
         NODE_NAME: interface_node(shipped_parameters('params_odometry.yaml')),
-        UNCORRECTED_NODE: interface_node(
+        UNCORRECTED_NODE: node_on_own_topics(
             {**odometry, 'corrects_sweep': False}, UNCORRECTED_NODE),
-        **{name: interface_node(odometry, name)
+        **{name: node_on_own_topics(odometry, name)
            for name in (STILL_NODE, UNTIMED_NODE, AHEAD_NODE,
                         CLOCKWISE_NODE, ROLLING_NODE, REPLAYED_NODE,
                         MILLISECONDS_NODE, UNEVEN_NODE, OVERLONG_NODE,
                         EARLY_NODE)},
-        HALVED_NODE: interface_node(
+        HALVED_NODE: node_on_own_topics(
             {**odometry, 'size_scan': SCAN_SIZE // 2}, HALVED_NODE),
-        REFUSED_NODE: interface_node(
+        REFUSED_NODE: node_on_own_topics(
             {**odometry, 'max_speed': 2.0 * SPEED}, REFUSED_NODE),
-        WHEEL_NODE: interface_node(
+        WHEEL_NODE: node_on_own_topics(
             {**odometry, 'start_from_previous_motion': False,
              'start_from_wheel_odometry': True,
              'odom_frame_id': ODOM_FRAME, 'xy_bound': WHEEL_XY_BOUND},
@@ -170,16 +196,12 @@ def generate_test_description():
         AMELIORATION_NODE: interface_node(
             shipped_parameters('params_amelioration.yaml'),
             AMELIORATION_NODE),
-        UNCORRECTED_AMELIORATION_NODE: interface_node(
-            {**amelioration, 'corrects_sweep': False,
-             'pose_estimate_input_topic':
-                 ESTIMATE_TOPICS[UNCORRECTED_AMELIORATION_NODE]},
+        UNCORRECTED_AMELIORATION_NODE: node_on_own_topics(
+            {**amelioration, 'corrects_sweep': False},
             UNCORRECTED_AMELIORATION_NODE),
-        NO_WHEELS_NODE: interface_node(
+        NO_WHEELS_NODE: node_on_own_topics(
             {**amelioration, 'odom_frame_id': ABSENT_FRAME,
-             'tf_lookup_timeout': TIMEOUT,
-             'pose_estimate_input_topic': ESTIMATE_TOPICS[NO_WHEELS_NODE]},
-            NO_WHEELS_NODE),
+             'tf_lookup_timeout': TIMEOUT}, NO_WHEELS_NODE),
     }
     return (
         launch.LaunchDescription(
@@ -342,7 +364,7 @@ class TestOdometryOfAMovingLaser(MovingLaserCase):
         transform tree gets the pose of the laser at the stamp of each scan
         before the scan is sent.
         """
-        harness = Harness(node_name)
+        harness = harness_of(node_name)
         transform_publisher = harness.create_publisher(TFMessage, '/tf', 10)
         harness.wait_for_connection()
         harness.call('start')
@@ -443,7 +465,7 @@ class TestOdometryOfAMovingLaser(MovingLaserCase):
         The first pose holds in the middle of its scan, and the speed is 0.99
         m/s of 1. With that pose timed at the stamp of the scan it was 0.66.
         """
-        harness = Harness(ROLLING_NODE)
+        harness = harness_of(ROLLING_NODE)
         harness.wait_for_connection()
         harness.call('start')
         harness.publish(scan_while_moving(rolling_laser, 0))
@@ -552,7 +574,7 @@ class TestOdometryOfAMovingLaser(MovingLaserCase):
         in its middle, so the laser moved for 2.5 periods since the last pose,
         and the speed is 1.25 m/s. Timed from the refused scan it was 2.5.
         """
-        harness = Harness(REFUSED_NODE)
+        harness = harness_of(REFUSED_NODE)
         harness.wait_for_connection()
         harness.call('start')
         harness.publish(scan_while_moving(rolling_laser, 0))
@@ -579,8 +601,8 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.harnesses = {name: AmeliorationHarness(name, topic)
-                         for name, topic in ESTIMATE_TOPICS.items()}
+        cls.harnesses = {name: amelioration_harness_of(name) for name in (
+            AMELIORATION_NODE, UNCORRECTED_AMELIORATION_NODE, NO_WHEELS_NODE)}
         for harness in cls.harnesses.values():
             harness.wait_for_connection()
 
@@ -629,7 +651,8 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
 
         harness.call('stop')
         self.assertEqual(len(harness.corrected), 1,
-                         'the estimate led to no corrected pose')
+                         'the estimate did not lead to exactly one '
+                         'corrected pose')
         return pose_of(harness.corrected[0].pose.pose), waited
 
     def assert_corrected_by_the_wheels(self, scan):

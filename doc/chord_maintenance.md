@@ -1112,6 +1112,7 @@ The tests check what a caller sees, through the public headers and the running n
 | The last stage | The true pose, from a start 0.5 mm away, which no stage of the schedule leaves | A tenth of that distance |
 | Bridges | The first step on the complete scan, and the error with bridges in all stages | A tenth of the error without bridges, and 1 mm |
 | The limit | The error of the stages without the limit, with 12 ranges 5 m too long | A tenth of that error |
+| The choice of the pose before the limit settles, with 35 % of the ranges 0.2 m too short | The fit of the start and of the end of one stage, by the first limit and by the limit that settles at the start, computed by the test | none. The two limits choose differently in each of the 100 draws. With a limit that settled before the choice, 99 of the draws failed (both measured with this version) |
 | The settled limit, with up to 45 % of wrong rays | The true pose, over 100 noisy draws | Four deviations of a least-squares fit to the right rays alone |
 | The depth of the walls | The distance by which the test moved all walls, and the true pose | 1 mm and 0.0001 rad, the step at which a stage ends |
 | No depth | None when the reference knows one wall or one corner only, over 50 noisy draws | none |
