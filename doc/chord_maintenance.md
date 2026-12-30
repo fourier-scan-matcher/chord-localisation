@@ -721,6 +721,7 @@ The struct `Parameters` holds all settings of a match. The node has a parameter 
 | `last_stage_steps` | 10 | The most steps of the last stage. | With 6 steps no error changes by more than 0.2 % (measured), so the stage nearly always ends by its own rule. |
 | `last_stage_tries` | 4 | How often one step of the last stage is solved. | With 2 tries no error changes by more than 0.1 % (measured). |
 | `last_stage_tolerance` | 0.1 | The last stage ends at a step shorter than this share of one deviation. | The noise changes the result by more than such a step does. |
+| `least_depth_share` | 0.05 | The least share of the effect of the depth that no move of the sensor has. Below it the depth stays 0. | A scan that sees one wall only, or two walls that meet in a corner, cannot tell the depth from a move of the sensor. |
 | `bound_xy_m` | 0.2 m | The bound along x and along y. | It is the bound that X1SMSM and FSM put on their restarts. |
 | `bound_heading_rad` | 0.786 rad | The bound on the heading. | The same. |
 | `acceptance_spread` | mean | What the acceptance test takes. | See [the acceptance test](#the-acceptance-test-and-the-restarts). |
@@ -819,5 +820,6 @@ The launch tests start the node and drive it through its topics and services. Th
 - They move the sensor, or displace the estimate, by a little more than a bound. The node has to warn and to name the bound, in both modes. After a step within the bound no warning may come.
 - They check the covariance of each mode, and the squares of the bounds when a match has none.
 - They run matches with `range_noise` and without it.
+- They correct an estimate in a room whose walls stand 20 mm deeper than the map draws them, with a sensor that sees half a turn. With the default of `least_depth_share` the robot has to end less than 10 mm off along the room. With 1.0 it has to end more than 10 mm off, because the walls then stay. The errors are 0.8 and 20.3 mm (measured with this version).
 
 The tests compute the simulated scans themselves, from the walls of a room. They do not use the caster of the library, so a fault of the caster cannot hide in them. The tests run on ROS domains from 81 to 89.

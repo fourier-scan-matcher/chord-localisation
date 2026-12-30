@@ -383,6 +383,16 @@ TEST(NodeParameters, ANegativeNoiseIsRefused)
   EXPECT_NO_THROW(startAndStop(inOdometryModeWith({map_noise})));
 }
 
+/** @brief A share of the depth below zero is refused in amelioration mode, the
+ * only mode that reads it. */
+TEST(NodeParameters, ANegativeShareOfTheDepthIsRefused)
+{
+  const rclcpp::Parameter share("least_depth_share", -0.1);
+  EXPECT_THROW(
+    Interface{inAmeliorationModeWith({share})}, std::invalid_argument);
+  EXPECT_NO_THROW(startAndStop(inOdometryModeWith({share})));
+}
+
 /** @brief A setting of the estimate below its least value is refused in both
  * modes. The damping is multiplied and divided by two of them, so those two are
  * above zero. */

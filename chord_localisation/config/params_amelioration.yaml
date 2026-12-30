@@ -291,7 +291,8 @@
     #
     # They were chosen in trials on simulated matches. In one trial of 18
     # changes to them, none moved the mean position error against a map by
-    # more than about 5 %, so there is little to gain from a change.
+    # more than about 5 %, so there is little to gain from a change. The trial
+    # did not change least_depth_share.
     # doc/chord_maintenance.md has the trial, and doc/chord.md explains the
     # method that these settings steer.
 
@@ -390,6 +391,27 @@
     last_stage_steps:     10
     last_stage_tries:     4
     last_stage_tolerance: 0.1
+
+    # When the last stage also finds out how deep in their cells the walls are.
+    #
+    # An occupied cell of 0.05 m says that a wall is somewhere in it, and not
+    # where. A mapping run marks all its cells by one rule, so the walls tend to
+    # stand at the same depth in their cells. The last stage therefore moves all
+    # walls together, by up to half a cell, to where they fit the scan best.
+    #
+    # Not every scan can say so. For a sensor that sees one wall only, or two
+    # walls that meet in a corner, deeper walls look the same as a place further
+    # away from them. The node therefore asks how much of what the depth does to
+    # the ranges no move of the sensor can do as well. It takes the squares of
+    # these changes of the ranges and adds them up over the rays that fit the
+    # map. When more than this share of the sum is left, it moves the walls.
+    # With 0.05 that is one part in twenty of the squares, or about 22 % of the
+    # changes themselves, because 0.22 * 0.22 is about 0.05.
+    #
+    # The noise of the scan has to be small enough too. When it leaves the depth
+    # uncertain by more than half a cell, the walls stay where the map draws
+    # them. Set this to 1.0 to leave them there always.
+    least_depth_share: 0.05
 
     # The pass mark of the check that range_noise switches on.
     #

@@ -252,7 +252,7 @@ With `covariance_source: match`, the covariance takes the map as right, so it do
 
 ### Settings of the CHORD estimate
 
-These settings belong to the matching method, and both modes read them. You should not need to change them, and the node works without a change to any of them. They stand last in both shipped files, which explain each one. [Settings of the CHORD estimate](doc/parameters.md#settings-of-the-chord-estimate) lists them with their defaults, and [The settings](doc/chord_maintenance.md#the-settings) gives the trial and the reason for each default.
+These settings belong to the matching method. Both modes read them, except `least_depth_share`, which only amelioration mode reads and which stands only in its shipped file. You should not need to change them, and the node works without a change to any of them. They stand last in the shipped files, which explain each one. [Settings of the CHORD estimate](doc/parameters.md#settings-of-the-chord-estimate) lists them with their defaults, and [The settings](doc/chord_maintenance.md#the-settings) gives the trial and the reason for each default.
 
 ## Troubleshooting
 

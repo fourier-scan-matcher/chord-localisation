@@ -961,6 +961,10 @@ void Interface::declareParameters()
   declare("last_stage_tolerance", estimate.last_stage_tolerance,
     "The last stage ends at a step shorter than this share of one deviation "
     "of the estimate.");
+  declare("least_depth_share", estimate.least_depth_share,
+    "Amelioration mode. The last stage solves the depth of the walls of the "
+    "map when each move of the sensor leaves more than this share of the "
+    "squared effect of the depth unexplained. 1.0 solves no depth.");
   declare("acceptance_deviations", estimate.acceptance_deviations,
     "The limit of the acceptance test, in deviations of the noise.");
   declare("acceptance_offset", estimate.acceptance_offset_m,
@@ -1269,6 +1273,7 @@ Parameters Interface::readEstimateSettings(const Mode mode) const
   }
   else
   {
+    settings.least_depth_share = readNotNegative("least_depth_share");
     settings.acceptance_spread = Spread::mean;
   }
   return settings;
