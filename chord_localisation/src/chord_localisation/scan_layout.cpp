@@ -126,16 +126,6 @@ bool spansMoreThanATurn(const SensorScan& scan)
   return scan.ranges.size() > raysPerTurn(scan.spacing_rad) + 1;
 }
 
-/** @details Two neighbouring rays are never a gap, whatever their angle is. */
-bool seesWholeTurn(const SensorScan& scan, double widest_bridge_rad)
-{
-  const double covered_rad =
-    (static_cast<double>(scan.ranges.size()) - 1.0) *
-    std::abs(scan.spacing_rad);
-  return scan.ranges.size() >= raysPerTurn(scan.spacing_rad) ||
-    whole_turn_rad - covered_rad <= widest_bridge_rad;
-}
-
 bool goesAroundSensor(std::span<const double> ranges)
 {
   const Pose sensor{};

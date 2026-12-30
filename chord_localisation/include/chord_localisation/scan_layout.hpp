@@ -107,16 +107,6 @@ std::size_t raysPerTurn(double spacing_rad);
  * Many sensors repeat the first ray of a turn at its end. */
 bool spansMoreThanATurn(const SensorScan& scan);
 
-/**
- * @brief Returns whether a sensor sees the whole turn, so that the ring of a
- * scan with a range on each ray has no gap.
- *
- * @param[in] scan              The scan, of which the ranges do not matter.
- * @param[in] widest_bridge_rad The widest angle between two rays that is not a
- * gap, as `Parameters` has it.
- */
-bool seesWholeTurn(const SensorScan& scan, double widest_bridge_rad);
-
 /** @brief Returns whether the end-points of a whole-turn scan go around the
  * sensor. They do not when the scan misses about half a turn in one block. */
 bool goesAroundSensor(std::span<const double> ranges);

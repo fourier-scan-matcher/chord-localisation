@@ -43,11 +43,10 @@
     # scan fixes the pose. Where all the rays that the sensor sees meet one
     # straight wall, the position along that wall is not fixed at all.
     #
-    # The field of view is that of the rays in the message. When a driver or a
-    # filter sends hidden rays without a range, the node takes the sensor for
-    # one that sees the whole turn and is covered. A sensor that sees 250
-    # degrees or less needs the hidden rays cut off. One that sees 270 degrees
-    # or more follows its path better through a covered scan when they stay in.
+    # The field of view is that of the rays in the message. Let the driver or a
+    # filter cut hidden rays off, and not send them without a range. The first
+    # keyframe needs a range on enough of the rays in the message, so hidden
+    # rays can keep the odometry from starting.
     scan_topic: "/base_scan"
 
     # Where the node can read a pose to start from. This topic is optional. The
@@ -191,12 +190,8 @@
     # keyframe becomes it.
     #
     # A scan can be the keyframe when it sees a wall. The first one also has to
-    # see enough, as keyframe_seen_share below says. When the sensor sees the
-    # whole turn, a later keyframe needs ranges on all sides, with less than
-    # half a turn between any two. Such a sensor keeps its keyframe while
-    # something covers it. A narrower sensor does not, and can lose its path
-    # then. A sensor that leaves out more of the turn than widest_bridge, which
-    # is about 5 degrees, counts as a narrower one.
+    # see enough, as keyframe_seen_share below says, and a later one needs
+    # enough ranges beside the keyframe, as keyframe_replacement_share says.
     keyframe_distance: 0.50
     keyframe_angle:    0.0873
 
@@ -239,14 +234,38 @@
     # waits, it publishes nothing and logs a warning at most every 10 s. A lower
     # value lets a sensor start there that sees less than the whole turn.
     #
-    # Do not lower the value for a sensor that sees the whole turn. It then
-    # starts with a keyframe that saw one side only, and keeps it until a scan
-    # has ranges on all sides. With 0.35 and a range of 10 m, such a sensor lost
-    # 24 of 24 simulated drives of 25 m along the front of a building.
-    #
     # The value must be from 0 to 1, and the node refuses to start with any
     # other. With 0.0 this rule is off.
     keyframe_seen_share: 0.5
+
+    # Keeps the scan of a covered sensor from replacing the keyframe.
+    #
+    # When something hides most of the room just when a new keyframe is due, the
+    # few rays that are left would fix the poses of later scans badly. So a scan
+    # replaces the keyframe only when it has at least this share of the number
+    # of ranges that the keyframe has. For example, the keyframe has a range on
+    # 1000 rays. A scan with 518 ranges can replace it, and one with 517 cannot.
+    # That scan still gets its pose, and the old keyframe stays.
+    #
+    # In simulation, a covered scan with 40 % of its ranges was no worse as the
+    # keyframe than the old one. Of the good scans of a sensor that drives into
+    # an open place, none had less than 60 % of the ranges of its keyframe. The
+    # value lies between the two.
+    #
+    # When a sensor suddenly loses about half of its ranges and does not get
+    # them back, the old keyframe stays for good, also with the value below. The
+    # path is lost when the robot leaves what that keyframe saw. The node then
+    # warns that fewer than half of the rays met a wall. A new launch takes a
+    # new first keyframe, and with 0.0 the old one does not stay. A higher value
+    # makes the loss more likely.
+    #
+    # Something that covers the sensor slowly, by the same ratio each time over
+    # eight keyframes or more, is not kept out, because each scan then has more
+    # than half as many ranges as the keyframe before it.
+    #
+    # The value must be from 0 to 1, and the node refuses to start with any
+    # other. With 0.0 this rule is off.
+    keyframe_replacement_share: 0.518
 
     # Starts each match at the pose that the previous motion predicts.
     #

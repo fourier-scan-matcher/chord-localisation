@@ -23,14 +23,18 @@ Forthcoming
   earlier scan with such a run may start and end outside what that scan saw. A
   match against a map, or against an earlier scan without such a run, gives the
   same result as before.
-* Takes a scan as the keyframe when it has a wall. Before, its end-points had to
-  go around the sensor. A sensor that sees the whole turn keeps that rule for
-  every keyframe but the first one.
+* Takes a scan as the keyframe when it has a wall and enough ranges. Before, its
+  end-points had to go around the sensor.
 * Adds the parameter ``keyframe_seen_share`` and the setting of the same name in
   ``OdometrySettings``. The first keyframe has a range on at least this share of
   the rays of the sensor, or ranges on all sides of it. The default is 0.5.
-* Adds ``rays_in_view`` to ``WholeTurnScan`` and to ``StampedScan``,
-  ``sees_whole_turn`` to ``StampedScan`` and the function ``seesWholeTurn``.
+* Adds the parameter ``keyframe_replacement_share`` and the setting of the same
+  name in ``OdometrySettings``. A scan replaces the keyframe only when it has at
+  least this share of the number of ranges of the keyframe. The default is
+  0.518. Along one bare wall, a sensor that sees the whole turn now ends farther
+  off than with release 1.0.0. It also loses its path more often when something
+  covers it slowly, or takes about half of its ranges away for good.
+* Adds ``rays_in_view`` to ``WholeTurnScan`` and to ``StampedScan``.
 * Adds the parameter ``keyframe_overlap`` and the setting of the same name in
   ``OdometrySettings``. A scan becomes the keyframe when a lower share of its
   rays meets walls of the old one. The default of 0 switches this rule off.

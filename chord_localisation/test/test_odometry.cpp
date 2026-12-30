@@ -1217,11 +1217,17 @@ TEST(Odometry, KeepsThePreviousMotionThroughABareCorridor)
     2.0 * std::numbers::pi), most_second_matches_kept);
 }
 
-/** @brief A sensor of a whole turn that is covered for one scan keeps the
- * keyframe from before it, and the poses after it are the true ones of the
- * drive. */
-TEST(Odometry, KeepsTheKeyframeWhenAWholeTurnSensorIsCoveredForOneScan)
+class KeyframeOfACoveredSensor : public ::testing::TestWithParam<double>
 {
+};
+
+/** @brief A sensor of any field of view that is covered for one scan keeps the
+ * keyframe from before it, and the poses after it are the true ones of the
+ * drive. The parameter is the field of view in degrees. */
+TEST_P(KeyframeOfACoveredSensor, StaysForOneCoveredScan)
+{
+  const double field_of_view_rad = GetParam() / 180.0 * std::numbers::pi;
+  const double max_range_m = 20.0;
   const double step_m = 0.12;
   const double noise_deviation_m = 0.01;
   const double tolerance_m = 0.02;
@@ -1241,22 +1247,20 @@ TEST(Odometry, KeepsTheKeyframeWhenAWholeTurnSensorIsCoveredForOneScan)
   {
     SCOPED_TRACE(i);
     const Pose motion{step_m * static_cast<double>(i), 0.0, 0.0};
-    std::vector<double> scan =
-      scanAt(compose(first, motion), irregularRoom(), matched_ray_count);
+    std::vector<double> scan = noisyScan(compose(first, motion),
+      irregularRoom(), field_of_view_rad, max_range_m, noise_m, engine);
     for (std::size_t ray = 0; ray < scan.size(); ++ray)
     {
       const bool is_seen = ray >= first_seen_ray &&
         ray < first_seen_ray + seen_ray_count;
       scan[ray] = i == covered_scan && !is_seen ?
-        std::numeric_limits<double>::infinity() : scan[ray] + noise_m(engine);
+        std::numeric_limits<double>::infinity() : scan[ray];
     }
 
     const std::optional<Pose> pose = odometry.process({
       .stamp_s = scan_period_s * static_cast<double>(i),
       .ranges = scan,
-      .wheel_pose = motion,
-      .rays_in_view = matched_ray_count,
-      .sees_whole_turn = true});
+      .wheel_pose = motion});
 
     if (i > covered_scan)
     {
@@ -1265,6 +1269,9 @@ TEST(Odometry, KeepsTheKeyframeWhenAWholeTurnSensorIsCoveredForOneScan)
     }
   }
 }
+
+INSTANTIATE_TEST_SUITE_P(FieldsOfView, KeyframeOfACoveredSensor,
+  ::testing::Values(360.0, 270.0, 200.0));
 
 /** @brief A sensor of 200 degrees that leaves a hall and drives along the front
  * of a building keeps its path. Outside it sees less than half of its field of
@@ -1284,7 +1291,6 @@ TEST(Odometry, FollowsANarrowSensorOutOfAHall)
   const std::size_t step_count = 180;
   const double tolerance_m = 0.5;
   const std::size_t rays_in_view = 201;
-  const bool sees_whole_turn = false;
   const Pose first{3.0, 3.8, 0.0};
   const Parameters parameters;
   JointEstimator estimator(parameters, matched_ray_count);
@@ -1301,7 +1307,7 @@ TEST(Odometry, FollowsANarrowSensorOutOfAHall)
     pose = odometry.process({scan_period_s * static_cast<double>(i),
       noisyScan(compose(first, motion), hall_and_front, field_of_view_rad,
         max_range_m, noise_m, engine),
-      std::nullopt, rays_in_view, sees_whole_turn});
+      std::nullopt, rays_in_view});
   }
 
   ASSERT_TRUE(pose);
@@ -1309,13 +1315,12 @@ TEST(Odometry, FollowsANarrowSensorOutOfAHall)
 }
 
 /** @brief Which rays of a scan of ten have a range, how many of the ten the
- * sensor has, whether it sees the whole turn, and whether the scan may be the
- * first keyframe and a later one. */
+ * sensor has, and whether the scan may be the first keyframe and one after a
+ * keyframe with ten ranges. */
 struct SeenCase
 {
   std::vector<std::size_t> seen;
   std::size_t rays_in_view;
-  bool sees_whole_turn;
   bool can_be_first;
   bool can_be_later;
 };
@@ -1337,8 +1342,8 @@ std::vector<double> scanSeenBy(const std::vector<std::size_t>& rays)
 }
 
 /** @brief A scan can be the first keyframe when half of the rays of its sensor
- * have a range or when it goes around the sensor. A later one has to go around
- * a sensor that sees the whole turn, and around no other. */
+ * have a range or when it goes around the sensor. A later one needs half as
+ * many ranges as the keyframe before it. */
 TEST_P(KeyframeBySeenShare, FollowsWhatTheScanSees)
 {
   const SeenCase& given = GetParam();
@@ -1346,6 +1351,7 @@ TEST_P(KeyframeBySeenShare, FollowsWhatTheScanSees)
   const std::vector<double> whole(scan.size(), 2.0);
   OdometrySettings settings;
   settings.keyframe_seen_share = 0.5;
+  settings.keyframe_replacement_share = 0.5;
   std::vector<double> keyframe;
   Odometry odometry(settings,
     [&](const std::vector<double>&, const std::vector<Keyframe>& keyframes,
@@ -1359,7 +1365,7 @@ TEST_P(KeyframeBySeenShare, FollowsWhatTheScanSees)
     const std::vector<double>& ranges, std::size_t rays_in_view)
   {
     odometry.process({scan_period_s * static_cast<double>(number), ranges,
-      std::nullopt, rays_in_view, given.sees_whole_turn});
+      std::nullopt, rays_in_view});
   };
 
   process(0, scan, given.rays_in_view);
@@ -1373,12 +1379,89 @@ TEST_P(KeyframeBySeenShare, FollowsWhatTheScanSees)
 }
 
 INSTANTIATE_TEST_SUITE_P(Scans, KeyframeBySeenShare, ::testing::Values(
-  SeenCase{{0, 1, 2, 3}, 10, true, false, false},
-  SeenCase{{0, 1, 2, 3}, 0, true, false, false},
-  SeenCase{{0, 1, 2, 3, 4}, 10, true, true, false},
-  SeenCase{{0, 3, 6}, 10, true, true, true},
-  SeenCase{{0, 1, 2, 3}, 9, false, false, true},
-  SeenCase{{0, 1, 2, 3}, 8, false, true, true}));
+  SeenCase{{0, 1, 2, 3}, 10, false, false},
+  SeenCase{{0, 1, 2, 3}, 0, false, false},
+  SeenCase{{0, 1, 2, 3, 4}, 10, true, true},
+  SeenCase{{0, 3, 6}, 10, true, false},
+  SeenCase{{0, 1, 2, 3}, 9, false, false},
+  SeenCase{{0, 1, 2, 3}, 8, true, false}));
+
+/** @brief How many rays of a scan have a range, the share that it needs, and
+ * whether it replaces a keyframe that saw four rays on one side. */
+struct ReplacementCase
+{
+  std::vector<std::size_t> seen;
+  double least_share;
+  bool replaces;
+};
+
+class ReplacementOfAOneSidedKeyframe :
+  public ::testing::TestWithParam<ReplacementCase>
+{
+};
+
+/** @brief The ranges of the newest keyframe count, and not the rays of the
+ * sensor. So a sensor of the whole turn that starts in an open place follows
+ * its path there. A share of 0 lets every scan replace the keyframe. */
+TEST_P(ReplacementOfAOneSidedKeyframe, NeedsAShareOfItsRanges)
+{
+  const ReplacementCase& given = GetParam();
+  const std::vector<double> first = scanSeenBy({0, 1, 2, 3});
+  const std::vector<double> later = scanSeenBy(given.seen);
+  OdometrySettings settings;
+  settings.keyframe_seen_share = 0.0;
+  settings.keyframe_replacement_share = given.least_share;
+  std::vector<double> keyframe;
+  Odometry odometry(settings,
+    [&](const std::vector<double>&, const std::vector<Keyframe>& keyframes,
+      const Pose& start)
+    {
+      keyframe = keyframes.front().scan;
+      return std::optional<MatchedPose>(start);
+    },
+    anyScan);
+
+  odometry.process({0.0, first, std::nullopt});
+  odometry.process({scan_period_s, later, std::nullopt});
+  odometry.process({2.0 * scan_period_s, first, std::nullopt});
+
+  EXPECT_EQ(keyframe, given.replaces ? later : first);
+}
+
+INSTANTIATE_TEST_SUITE_P(Scans, ReplacementOfAOneSidedKeyframe,
+  ::testing::Values(
+  ReplacementCase{{0, 1}, 0.5, true},
+  ReplacementCase{{0}, 0.5, false},
+  ReplacementCase{{0}, 0.0, true}));
+
+/** @brief When the odometry keeps two keyframes, a scan needs half as many
+ * ranges as the newest one has, also when the older one has more. */
+TEST(Odometry, NewestOfTwoKeyframesSaysHowManyRangesAScanNeeds)
+{
+  const std::vector<std::vector<double>> scans{scanSeenBy({0, 1, 2, 3}),
+    scanSeenBy({0, 1}), scanSeenBy({0}), scanSeenBy({0})};
+  OdometrySettings settings;
+  settings.keyframe_count = 2;
+  settings.keyframe_seen_share = 0.0;
+  settings.keyframe_replacement_share = 0.5;
+  std::vector<double> newest;
+  Odometry odometry(settings,
+    [&](const std::vector<double>&, const std::vector<Keyframe>& keyframes,
+      const Pose& start)
+    {
+      newest = keyframes.front().scan;
+      return std::optional<MatchedPose>(start);
+    },
+    anyScan);
+
+  for (std::size_t i = 0; i < scans.size(); ++i)
+  {
+    odometry.process(
+      {scan_period_s * static_cast<double>(i), scans[i], std::nullopt});
+  }
+
+  EXPECT_EQ(newest, scans[2]);
+}
 
 /** @brief A sensor of a whole turn that is covered at its first scans waits for
  * one that sees enough, and the path begins there. The expected pose is the

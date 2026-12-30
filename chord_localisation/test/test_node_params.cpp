@@ -354,7 +354,8 @@ TEST(NodeParameters, ANegativeThresholdOrLimitIsRefused)
 {
   for (const std::string name :
     {"keyframe_distance", "keyframe_angle", "keyframe_overlap",
-      "keyframe_seen_share", "max_speed", "max_turn_rate"})
+      "keyframe_seen_share", "keyframe_replacement_share", "max_speed",
+      "max_turn_rate"})
   {
     EXPECT_THROW(
       Interface{inOdometryModeWith({rclcpp::Parameter(name, -0.1)})},
@@ -366,7 +367,8 @@ TEST(NodeParameters, ANegativeThresholdOrLimitIsRefused)
  * not. */
 TEST(NodeParameters, AShareAboveOneIsRefused)
 {
-  for (const std::string name : {"keyframe_overlap", "keyframe_seen_share"})
+  for (const std::string name : {"keyframe_overlap", "keyframe_seen_share",
+      "keyframe_replacement_share"})
   {
     EXPECT_THROW(
       Interface{inOdometryModeWith({rclcpp::Parameter(name, 1.1)})},

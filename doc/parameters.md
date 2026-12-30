@@ -70,6 +70,8 @@ The start of a match decides whether the match can succeed, because the result n
 
 `keyframe_overlap` can add a rule for a sensor that turns away from what the keyframe saw. It is off in the shipped file. [Settings that matter](non-panoramic.md#settings-that-matter) gives what was measured with it.
 
+`keyframe_replacement_share` keeps the scan of a covered sensor from replacing the keyframe. [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe) says what the rule does and what was measured with it.
+
 ## `covariance_source`
 
 With `covariance_source: match`, the covariance is that of the pose of the robot in x, y and yaw. It says how far the noise of the ranges moves the pose. It takes the map as right, so it does not cover the errors of the map. When a match has no covariance, the squares of `xy_bound` and `t_bound` stand on the diagonal, as in odometry mode.

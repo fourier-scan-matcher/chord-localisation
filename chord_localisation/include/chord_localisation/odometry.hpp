@@ -72,6 +72,10 @@ struct OdometrySettings
    * of its sensor. The class comment says which other scan can be the first
    * one. 0 switches this rule off. */
   double keyframe_seen_share{0.5};
+  /** @brief A scan replaces the keyframe only when it has at least this share
+   * of the number of ranges of the newest keyframe. 0 switches this rule
+   * off. */
+  double keyframe_replacement_share{0.518};
   /** @brief How far a match can move its start along x and along y, in metres,
    * and turn it, in radians. The class comment says what these two decide. With
    * 0 a match reaches no pose but its start. */
@@ -90,9 +94,6 @@ struct StampedScan
   /** @brief How many of the rays lie in the field of view of the sensor, as
    * `WholeTurnScan` gives it. 0 stands for all of them. */
   std::size_t rays_in_view{0};
-  /** @brief Whether the sensor is known to see the whole turn, as
-   * `seesWholeTurn` says. */
-  bool sees_whole_turn{false};
 };
 
 /** @brief A scan that others are matched against. */
@@ -225,12 +226,12 @@ enum class NoPose
  * A scan becomes a keyframe only when later scans can be matched against it.
  * The first keyframe also has to see the share `keyframe_seen_share` of the
  * rays of its sensor, or to go around the sensor, as `goesAroundSensor` says.
- * So a sensor that is covered at its first scans waits. When the sensor sees
- * the whole turn, a later keyframe has to go around it, so such a sensor keeps
- * its keyframe while something covers it. A narrower sensor sees little in an
- * open place too, so each of its scans can replace the keyframe. A scan that
- * does not become the keyframe still gets its pose, and the keyframe before it
- * stays.
+ * So a sensor that is covered at its first scans waits. A later keyframe needs
+ * at least the share `keyframe_replacement_share` of the number of ranges of
+ * the newest one. So a sensor keeps its keyframe while something covers most of
+ * it, and still takes new ones when it drives into an open place, where its
+ * scans lose their ranges little by little. A scan that does not become the
+ * keyframe still gets its pose, and the keyframe before it stays.
  */
 class Odometry
 {

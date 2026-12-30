@@ -522,7 +522,7 @@ The class `Odometry` holds the rules that turn single matches into a path. It ta
 - A scan becomes the keyframe when its match lies far enough from the keyframe. The decision uses the result of the match. A result whose error points forward passes the distance a little earlier, so the path can come out a little too long (inferred). A run that decides by the start of the match in place of its result would show how much.
 - A keyframe needs a wall, which joins the end-points of two neighbouring rays. Two rays count as neighbours when the angle between them is at most `widest_bridge`. Without a wall no ray of a later scan can count, and each match after it would fail. The caller of the class makes this check, and the node uses `hasWall` for it.
 - The first keyframe also has to see enough. A range on the share `keyframe_seen_share` of the rays of its sensor is enough, and so are ranges that go around the sensor (`goesAroundSensor`). Something can cover a sensor at its first scan. As the keyframe, that scan leaves the scans after it a few rays to match, and the error of their matches stays in the path.
-- When the sensor sees the whole turn, every later keyframe has to go around it. A scan does not go around its sensor when it misses about half a turn in one block. So such a sensor keeps its keyframe while something covers it. A narrower sensor sees one side only in an open place too, so each of its scans with a wall can replace the keyframe. A sensor sees the whole turn when the angle that its rays leave out is no wider than `widest_bridge`, which is 0.09 rad or about 5 degrees, so a sensor of 350 degrees counts as a narrower one (`seesWholeTurn`). [Which scan can be the keyframe](#which-scan-can-be-the-keyframe) gives the figures behind this rule and the one before it.
+- Each later keyframe needs at least the share `keyframe_replacement_share` of the number of ranges of the newest keyframe. A scan that something covers has far fewer, so it does not become the keyframe, and the old one stays. The rule is the same for every field of view. [Which scan can be the keyframe](#which-scan-can-be-the-keyframe) gives the figures behind this rule and the one before it.
 - The previous motion is continued along an arc, at the same speed and turning rate. It lasts for the time since the last scan with a pose. Take an arc of unit length that turns by the angle w. Its end lies at `sin(w) / w` along the first heading, and at `(1 - cos(w)) / w` to the left of it (derived). The code finds the length of the arc from the motion, and scales the length and the turn by the ratio of the two times.
 - After a match with no result, the previous motion is forgotten. With the start from the previous motion, the next match then begins at the last pose. The wheel pose is not forgotten, so with the start from the wheels the next match begins from the wheels again. Without either, each match begins at the keyframe as always. The rule is needed because a match has no result when its start lies outside the ring of a keyframe without a gap. The continued motion would put each later start still farther out. Without this rule, no scan got a pose after a gap of 10 s with the shipped file. With it, all scans but the first one did (measured).
 - After a refused match, nothing changes. The next motion is counted from the last scan with a pose, and so is the time.
@@ -535,16 +535,23 @@ A result within the bounds of a wrong start looks like any other result. After a
 
 ### Which scan can be the keyframe
 
-The first keyframe has to see enough, and a later one has to go around a sensor that sees the whole turn. This part gives the figures behind the two rules. All of them are measured in simulation, unless they are marked otherwise. A turn has 360 rays, the range noise is 0.03 m, the keyframe settings are those of the shipped file, and the matches start from the previous motion.
+The first keyframe has to see enough, and a later one needs enough ranges beside the keyframe before it. This part gives the figures behind the two rules. All of them are measured in simulation, unless they are marked otherwise. A turn has 360 rays, the range noise is 0.03 m, the keyframe settings are those of the shipped file, and the matches start from the previous motion.
 
-A share of rays with a range cannot tell a covered sensor from a sensor in an open place. Two sets of drives looked for such a share.
+The share of the rays of the sensor that have a range cannot tell a covered sensor from a sensor in an open place. Two sets of drives looked for such a share.
 
 - In the first set, nothing covers the sensor, but it drives out of a hall into an open place and sees little there. It has a field of view of 120 to 360 degrees and a range of 5 to 20 m. In 39 of the 84 kinds of drive nearly every drive is lost whatever the rule is, so these kinds say nothing. When a scan below a share of 0.20 could not become the keyframe, no kind lost its path more often. With 0.25 two kinds did, and with 0.50 it was 31 kinds.
 - In the second set, something covers a sensor of 180 to 360 degrees for one scan, which is the first scan or one where a keyframe is due. As the keyframe, a covered scan with a range on 40 % of its rays spoiled the path more often in 2 of 32 kinds of drive. With 50 % it did so in none.
 
 So a scan with a range on 20 to 50 % of its rays can be either. The first keyframe asks for the upper end, 0.5, because a sensor that waits for its first keyframe loses time and not its path. A later keyframe cannot ask for it. A narrower sensor that leaves a room would then keep a keyframe that its scans no longer meet.
 
-A narrower sensor pays for this. When it is covered at the scan where a keyframe is due, it loses its path more often than with release 1.0.0. That release asks every keyframe to go around its sensor, so the covered scan never becomes the keyframe. For the same reason, release 1.0.0 loses a narrower sensor that leaves a hall. The next two tables hold both sides, with 72 drives for each figure.
+The number of ranges that the keyframe has does tell the two apart. Something that covers the sensor takes many ranges away at once. A sensor that drives into an open place loses them over several keyframes.
+
+- *Good scans.* Nothing covers the sensor in 72 kinds of drive, with 72 drives each. They lead out of the hall into four places, with fields of view of 120 to 270 degrees and ranges of 5, 10 and 20 m. In 37 kinds more than 7 of the 72 drives keep their path. In these kinds a scan was due as the keyframe 89879 times. It never had less than 0.636 of the ranges of the keyframe before it.
+- *Covered scans.* These are the 16 kinds of the second set above in which a later keyframe is covered. As the keyframe, a scan with a range on 33 % of its rays spoiled the path more often than the old keyframe did in 3 of them, and with 40 % in none.
+
+The setting `keyframe_replacement_share` ships as 0.518, the middle between 0.40 and 0.636. It was fixed before this version ran on the drives of the tables below, and it was not changed after them.
+
+Release 1.0.0 has another rule. It asks every keyframe to go around its sensor, so that a covered scan never becomes the keyframe. The same rule loses a narrower sensor that leaves a hall. The next two tables hold both sides, with 72 drives for each figure.
 
 A drive out of a hall and along the front of a building goes on for 18 m, with a range of 10 m. It is lost when it ends more than 1 m off.
 
@@ -557,44 +564,81 @@ A drive out of a hall and along the front of a building goes on for 18 m, with a
 
 A drive in which one scan is covered goes on for 3 m, and it is lost when it ends more than 0.1 m off. Each cell holds the lost drives when the covered scan keeps a range on 2, 5, 20, 60 and 120 neighbouring rays.
 
-| Place and field of view | Lost with release 1.0.0 | Lost with this version |
-| --- | --- | --- |
-| Room, 360 degrees | 6, 13, 17, 4 and 0 | the same |
-| Room, 270 degrees | 4, 19, 7, 6 and 0 | 65, 70, 58, 14 and 0 |
-| Room, 200 degrees | 7, 14, 7, 0 and 0 | 66, 67, 52, 0 and 0 |
-| Corridor, 360 degrees | 15, 24, 21, 9 and 1 | the same |
-| Corridor, 270 degrees | 16, 19, 18, 8 and 0 | 65, 64, 58, 25 and 0 |
-| Corridor, 200 degrees | 15, 21, 16, 8 and 0 | 65, 62, 51, 17 and 0 |
+| Place and field of view | Lost with release 1.0.0 | Lost with this version | Lost with a share of 0 |
+| --- | --- | --- | --- |
+| Room, 360 degrees | 6, 13, 17, 4 and 0 | the same | not run |
+| Room, 270 degrees | 4, 19, 7, 6 and 0 | 4, 20, 7, 6 and 0 | 65, 70, 58, 14 and 0 |
+| Room, 200 degrees | 7, 14, 7, 0 and 0 | 7, 16, 8, 0 and 0 | 66, 67, 52, 0 and 0 |
+| Room, 180 degrees | 72 each, because it gets no keyframe | 4, 15, 8, 0 and 0 | 66, 67, 51, 0 and 0 |
+| Corridor, 360 degrees | 15, 24, 21, 9 and 1 | the same | not run |
+| Corridor, 270 degrees | 16, 19, 18, 8 and 0 | 17, 18, 18, 8 and 0 | 65, 64, 58, 25 and 0 |
+| Corridor, 200 degrees | 15, 21, 16, 8 and 0 | 15, 21, 16, 8 and 0 | 65, 62, 51, 17 and 0 |
+| Corridor, 180 degrees | 72 each, because it gets no keyframe | 20, 29, 21, 5 and 0 | 59, 66, 50, 15 and 0 |
 
-A sensor that starts in an open place can wait for its first keyframe for long. In front of the building, a sensor of 180 to 200 degrees with a range of 10 m saw a share of 0.45 to 0.47. None of the 72 drives of 10 m along the front got a keyframe. In a yard with seven boxes of 1 m, a sensor of 180 or 190 degrees saw a share of 0.39 to 0.42, and none of its drives got one either. Release 1.0.0 gives these sensors no keyframe there as well. Of 1728 drives that start in an open place, each one without a keyframe had none with release 1.0.0 either. A `keyframe_seen_share` of 0.35 lies below each of these shares, so with it the first scan becomes the keyframe (derived). That helps a narrower sensor only. A sensor that sees the whole turn starts with a lower value too, but it keeps its first keyframe until a scan goes around it, and in the open none does. Such a sensor drove along the front of a building, with nothing on its other side, a value of 0.35 and a range of 10 m, and its first scan had a range on 44 to 45 % of its rays. After 25 m each of 24 drives was more than 1 m off, with a median error of 13.7 m.
+The rule does not see a slow cover. In another set of drives, something covers the sensor little by little until 5 neighbouring rays have a range, over 2, 4 or 8 keyframes. A drive goes on for 6 m in a corridor or in a hall, and it is lost when it ends more than 0.1 m off. Every version loses at least 30 of 72 drives in each kind of cover. In one kind of cover this version does worse than release 1.0.0. A sensor that sees the whole turn loses its ranges over 8 keyframes, by the same ratio each time. Each scan that is due as the keyframe then has 0.59 of the ranges of the one before it (derived), so it passes the rule. Of 288 such drives this version lost 282 and release 1.0.0 lost 263. With the rule of release 1.0.0 in its place, this version lost 264. A sensor of 200 degrees in the hall, which lost the same number of rays each time over 4 keyframes, was also worse in one run, with 57 of 72 drives against 46. In a second run it was 56 against 53, so chance can explain that row.
 
-In two places, a narrower sensor loses its path more often than with release 1.0.0 although nothing covers it. The next table has two runs of 72 drives in each cell. Each drive leaves the hall and goes on for 18 m, and it is lost when it ends more than 1 m off. The last column shows this version with the rule for a sensor that sees the whole turn.
+The rule has no way back when ranges go away at once and do not return. The newest keyframe sets the bar, and nothing lowers the bar later. When every later scan has fewer ranges than the bar asks for, the old keyframe stays for as long as the odometry runs. The path is lost when the sensor leaves what that keyframe saw. The next table holds drives of 18 m out of the hall, with a range of 20 m. From the sixth scan on, the named rays have no range. Each cell gives the drives of 144 that ended more than 1 m off.
 
-| Place, field of view and range | Lost with release 1.0.0 | Lost with this version | Lost with the other rule |
+| Place, field of view and what is left | Lost with release 1.0.0 | Lost with this version | Lost with a share of 0 |
+| --- | --- | --- | --- |
+| Front, 360 degrees, every second ray | 0 | 115 | 0 |
+| Front, 360 degrees, three blocks of 60 rays | 0 | 0 | 0 |
+| Front, 360 degrees, three blocks of 66 rays | 0 | 0 | 0 |
+| Front, 360 degrees, all but 200 rays around the heading | 144 | 85 | 0 |
+| Front, 360 degrees, all but 200 rays behind | 144 | 144 | 0 |
+| Front, 270 degrees, every second ray | 0 | 144 | 0 |
+| Front, 270 degrees, all but 150 rays around straight behind | 1 | 0 | 0 |
+| Yard, 360 degrees, every second ray | 0 | 140 | 0 |
+| Yard, 360 degrees, three blocks of 60 rays | 0 | 140 | 0 |
+| Yard, 360 degrees, three blocks of 66 rays | 0 | 0 | 0 |
+| Yard, 360 degrees, all but 200 rays around the heading | 144 | 130 | 0 |
+| Yard, 360 degrees, all but 200 rays behind | 144 | 129 | 29 |
+| Yard, 270 degrees, every second ray | 6 | 138 | 0 |
+| Yard, 270 degrees, all but 150 rays around straight behind | 55 | 113 | 113 |
+
+In the rows that lose more than half of their drives with this version and few or none with a share of 0, the odometry had one keyframe from the beginning of the drive to its end. With a share of 0 it had 33 to 35 (mean of each row). Release 1.0.0 has the same weakness where one large block goes away, because no later scan goes around the sensor. It does not have it where rays are left on all sides. In the last row of the table the rule plays no part, because both shares give the same drives.
+
+A sensor that starts in an open place can wait for its first keyframe for long. In front of the building, a sensor of 180 to 200 degrees with a range of 10 m saw a share of 0.45 to 0.47. None of the 72 drives of 10 m along the front got a keyframe. In a yard with seven boxes of 1 m, a sensor of 180 or 190 degrees saw a share of 0.39 to 0.42, and none of its drives got one either. Release 1.0.0 gives these sensors no keyframe there as well. Of 1728 drives that start in an open place, each one without a keyframe had none with release 1.0.0 either. A `keyframe_seen_share` of 0.35 lies below each of these shares, so with it the first scan becomes the keyframe (derived). A sensor that sees the whole turn drove along the front of a building with that value, with nothing on its other side and a range of 10 m. Its first scan had a range on 44 to 45 % of its rays. After 25 m none of 24 drives was more than 1 m off, and the median error was 0.06 m.
+
+In two places, a narrower sensor loses its path more often than with release 1.0.0 although nothing covers it. The next table has two runs of 72 drives in each cell. Each drive leaves the hall and goes on for 18 m, and it is lost when it ends more than 1 m off. The last column shows this version with the rule of release 1.0.0, by which each later keyframe goes around its sensor.
+
+| Place, field of view and range | Lost with release 1.0.0 | Lost with this version | Lost with the rule of release 1.0.0 |
 | --- | --- | --- | --- |
 | One bare straight wall, 270 degrees, 10 m | 49 and 50 | 70 and 70 | 64 and 67 |
 | Yard with seven boxes, 220 degrees, 10 m | 41 and 28 | 47 and 53 | 14 and 14 |
 | Yard with seven boxes, 220 degrees, 20 m | 42 and 29 | 53 and 51 | 20 and 18 |
 
-In the yard, the rule for a later keyframe causes the loss. With the other rule, this version loses fewer drives there than release 1.0.0 does.
+In the yard, the rule for a later keyframe causes the loss. With the rule of release 1.0.0, this version loses fewer drives there than release 1.0.0 does.
 
-Along the bare wall, no range tells the position along it, and every version loses that position soon after the last corner is out of range. Each of the 72 drives of the first run was more than 1 m off at some scan, with release 1.0.0, with this version and with the other rule. The poses wander after that, so the count at the last scan depends on where they happen to be. Over the last 5 m, 60, 67 and 65 of the 72 drives were off on average, in the order of the table. A single match is no worse than in release 1.0.0. At the first match of each drive that was more than 0.1 m off along the wall, this version was 0.19 m off, and release 1.0.0 was 0.18 m off from the same start (medians). The size of the error at the end is what differs. This version takes new keyframes along the wall, and the errors add up. After 18 m their median is 24 m, against about 6 m with release 1.0.0 and with the other rule.
+Along the bare wall, no range tells the position along it, and every version loses that position soon after the last corner is out of range. Each of the 72 drives of the first run was more than 1 m off at some scan, with release 1.0.0, with this version and with the rule of release 1.0.0. The poses wander after that, so the count at the last scan depends on where they happen to be. Over the last 5 m, 60, 67 and 65 of the 72 drives were off on average, in the order of the table. A single match is no worse than in release 1.0.0. At the first match of each drive that was more than 0.1 m off along the wall, this version was 0.19 m off, and release 1.0.0 was 0.18 m off from the same start (medians). The size of the error at the end is what differs. This version takes new keyframes along the wall, and the errors add up. After 18 m their median is 24 m, against about 6 m with release 1.0.0 and with its rule.
 
-For a sensor that sees the whole turn, with the same range of 10 m, this version is worse than release 1.0.0 along this wall. The rule for the comparison was set before the drives, and this version did not pass it here. Such a sensor loses its position after about 15 m with both versions, and with this version it then goes wrong faster. In three runs of 72 drives, release 1.0.0 lost 62, 56 and 61 drives and this version 67, 68 and 68. The median error at the end was 2.5 to 3.1 m and 5.1 to 6.0 m. The cause is the start of the matches. When a match starts outside the ring of the keyframe, with its gaps closed by straight lines, release 1.0.0 gives the scan no pose. This version matches it. In a trial of this version that also gave such scans no pose, 51, 55 and 51 drives were lost. The same rule keeps the path in other open places, as the next table shows for 72 drives in each cell and a sensor that sees the whole turn.
+For a sensor that sees the whole turn, with the same range of 10 m, this version is worse than release 1.0.0 along this wall. The rule for the comparison was set before the drives, and this version did not pass it here. Such a sensor loses its position after about 15 m with both versions, and with this version it then goes wrong faster. The next table holds four runs of 72 drives. The last column shows this version with the rule of release 1.0.0 for a later keyframe.
+
+| Figure for the four runs | Release 1.0.0 | This version | With the rule of release 1.0.0 |
+| --- | --- | --- | --- |
+| Lost drives of 72 | 62, 56, 61 and 58 | 69, 71, 68 and 70 | 67, 68, 68 and 67 |
+| Median error at the end | 2.7, 2.5, 3.1 and 3.1 m | 9.3, 10.7, 10.0 and 10.6 m | 5.2, 6.0, 5.1 and 5.6 m |
+
+The rule for a later keyframe makes the error at the end larger. With the rule of release 1.0.0, the sensor kept its keyframe from about 14.5 m on until the end of the drive. This version took 18 to 21 new ones in the last 5 m (medians of the first three runs). No match fixes the position along the wall there, so each new keyframe carries the error of the one before it and adds its own (inferred). The drives agree with that. The more keyframes a drive took there, the farther off it ended, with a rank correlation of 0.81 to 0.87.
+
+The start of the matches also makes the drives worse than with release 1.0.0. When a match starts outside the ring of the keyframe, with its gaps closed by straight lines, release 1.0.0 gives the scan no pose. This version matches it. A trial took this version, gave such scans no pose and used the rule of release 1.0.0 for a later keyframe. It lost 51, 55 and 51 drives in the first three runs. The match of such scans keeps the path in other open places, as the next table shows for 72 drives in each cell and a sensor that sees the whole turn.
 
 | Drive and range | Lost with release 1.0.0 | Lost with this version | Lost in the trial |
 | --- | --- | --- | --- |
-| Out of the hall, along a front 8 m away, 10 m | 72 | 18 | 72 |
+| Out of the hall, along a front 8 m away, 10 m | 72 | 0 | 72 |
 | Out of the hall, along a front 16 m away, 20 m | 35 | 0 | 17 |
 | Out of the hall, along the near front, 10 m | 19 | 0 | 26 |
 | Start before the near front, 10 m | 38 | 0 | 42 |
-| Out of the hall, along the bare wall, 10 m | 56 | 68 | 55 |
+| Out of the hall, along the bare wall, 10 m | 56 | 71 | 55 |
 
 The covariance does not tell of a lost position along a wall. The noise of the keyframe makes the bare wall look rough, so about 100 rays of such a match seem to fix the position along it. The covariance then gives a deviation of 0.05 m in the median, and release 1.0.0 gives the same. With a keyframe without noise, this version gives 66 m.
 
 Drives that start in the yard have the same weakness. With 220 degrees and 10 m, release 1.0.0 lost 42 and 41 of 72 drives and this version 52 and 49. Chance can explain the difference in each of these two runs.
 
-Two tests of `test_odometry.cpp` hold the rule for a later keyframe, and both drive the real matcher. The errors are those over 100 seeds of the noise. A whole-turn sensor that is covered for one scan ends at most 0.004 m off. With the rule of a narrower sensor it ends at least 0.045 m off, and the test allows 0.02 m. A sensor of 200 degrees that leaves a hall ends at most 0.19 m off. With the rule of a whole-turn sensor it ends at least 0.58 m off, and the test allows 0.5 m.
+Two kinds of test in `test_odometry.cpp` drive the real matcher to hold the rule for a later keyframe. The errors below are those over 100 seeds of the noise, and the tests use one seed.
+
+- A sensor of 360, 270 or 200 degrees is covered for one scan and ends at most 0.006 m off. With a share of 0 it ends 0.23 to 0.24 m off in the median. A covered scan can get a good pose by chance, so in 6, 3 and 2 of the 100 seeds it then ends less than 0.02 m off, which the test allows. With the seed of the test it ends 0.08 m off.
+- A sensor of 200 degrees that leaves a hall ends at most 0.19 m off, also with a share of 0.8. With a share of 0.9 it keeps an old keyframe and ends at least 2.4 m off. With the rule of release 1.0.0 it is at least 0.58 m. The test allows 0.5 m.
 
 ### When a scan is matched a second time
 
@@ -963,7 +1007,9 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 - A thin post that one ray meets gives a jump on both sides of that ray in the virtual scan. The rule for the slopes does not cut these jumps, because each excuses the other (derived).
 - A match with one to three measured rays returns a pose, although so few rays cannot fix it. Such a result has no covariance.
 - Turning on the spot in small rooms: each match turns a little too far, and the errors add up over many turns. The comparison of the starts gives the figures.
-- A sensor that sees less than the whole turn can lose its path when something covers it for one scan. It can also lose its path in an open yard, and along a bare wall. The part on [the keyframes](#which-scan-can-be-the-keyframe) gives the figures.
+- A sensor can lose its path when something covers it for one scan, as often as with release 1.0.0. A slow cover that takes about eight keyframes costs more paths than with that release. The part on [the keyframes](#which-scan-can-be-the-keyframe) gives the figures.
+- A sensor that suddenly loses about half of its ranges for good keeps its old keyframe for good, and loses its path when it leaves what that keyframe saw. The same part gives the figures.
+- A sensor that sees less than the whole turn can lose its path in an open yard, and along a bare wall. The same part gives the figures.
 - A sensor that sees the whole turn loses its position when one bare straight wall is all that lies in its range. It goes wrong faster there than with release 1.0.0. The same part gives the figures.
 - Without noise and along parallel walls, a match returns the pose at which its stages began.
 - With a narrow field of view, more matches end far off and more drives are lost. [Sensors that do not see a whole turn](#sensors-that-do-not-see-a-whole-turn) gives the figures.
@@ -1065,7 +1111,7 @@ The tests check what a caller sees, through the public headers and the running n
 | The bounds, the restarts and the acceptance test | The bounds around the initial estimate, the order of the given poses, and the result with the least spread | 1e-12 for rounding |
 | The rules of the odometry | A matcher that returns its start or a fixed motion, so that each start is known | 1e-9 m and 1e-12 rad for rounding |
 | The choice between two matches in a bare corridor, with the real matcher | The share of the scans that keep the match from the last pose | 5 %, as [the choice](#the-choice-between-two-matches) explains |
-| A sensor of a whole turn that is covered for one scan, with the real matcher | The true poses of the drive | 0.02 m |
+| A sensor of 360, 270 or 200 degrees that is covered for one scan, with the real matcher | The true poses of the drive | 0.02 m |
 | The layout of a scan over a whole turn | Ranges that are the numbers of their rays | The single precision of the message |
 | The stored matches | The poses in the data files | 1e-6 m and 1e-6 rad in 99 % of the matches |
 

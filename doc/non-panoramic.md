@@ -10,9 +10,8 @@ Each statement on this page says where it comes from. "Measured" means that it w
 - A narrower sensor has larger errors and loses its way more often. At a range noise of 0.03 m, 9 of 216 simulated drives in odometry mode were lost with 360 degrees. It was 27 with 270 degrees, 38 with 180 and 164 with 90 (measured).
 - Odometry mode now works with half a turn or less. Release 1.0.0 gave no pose in any drive there (measured).
 - From 360 down to 190 degrees, this version loses about as many of the 216 drives of the first table as release 1.0.0 (measured). In other places the two differ. Out of a hall and along the front of a building, release 1.0.0 lost all of 72 drives with 190, 200 and 220 degrees, and this version lost none (measured).
-- In three places a narrower sensor loses its path more often than with release 1.0.0 (all measured):
-  - Something covers the sensor for one scan, just when a new keyframe is due. With 270 degrees and 5 rays left, 70 of 72 drives ended more than 0.1 m off, and 19 with release 1.0.0. A sensor that sees the whole turn keeps its old keyframe there, see [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe).
-  - One bare straight wall is all that lies in range. With 270 degrees, the median error after 18 m was 24 m, and about 6 m with release 1.0.0.
+- In two places a narrower sensor loses its path more often than with release 1.0.0 (all measured):
+  - One bare straight wall is all that lies in range. With 270 degrees, the median error after 18 m was 24 m, and about 6 m with release 1.0.0. [Along one bare wall](odometry-limits.md#along-one-bare-wall) says more.
   - The sensor drives through an open yard with a few boxes. With 220 degrees and a range of 10 m, 100 of 144 drives ended more than 1 m off, and 69 with release 1.0.0.
 - When all rays meet one straight wall, the scan does not fix the position along that wall (derived). No setting changes this.
 
@@ -88,10 +87,9 @@ Corridors are such places when their ends are out of range. The drives of the fi
 
 ## Hidden rays
 
-The node takes the field of view from the rays in the message. Some drivers and scan filters send all rays of the turn, and leave those that see nothing of the surroundings without a range. The node then takes the sensor for one that sees the whole turn and is covered (read from the code). What to do depends on how much the sensor sees:
+The node takes the field of view from the rays in the message. Some drivers and scan filters send all rays of the turn, and leave those that see nothing of the surroundings without a range. Let the driver or the filter cut these hidden rays off. The first keyframe needs a range on half of the rays in the message, or ranges on all sides, and a hidden ray never has a range (read from the code).
 
-- With 250 degrees or less, let the driver or the filter cut the hidden rays off. A sensor of 200 degrees was driven out of a hall and along the front of a building, with a range of 10 m. All 24 drives ended more than 1 m off when the hidden rays were in the message, and none did when they were cut off (measured).
-- With 270 degrees or more, leave the hidden rays in the message. The node then follows the path better through a scan in which something covers the sensor (measured).
+A sensor of 180 degrees was driven out of a hall and along the front of a building, with a range of 10 m. When the hidden rays were in the message, none of the 24 drives got a pose. When they were cut off, all 24 drives got their poses, and none ended more than 1 m off (measured).
 
 [Limits of odometry mode](odometry-limits.md#a-sensor-that-does-not-see-a-whole-turn) gives the figures for other fields of view.
 
@@ -101,7 +99,7 @@ There is no setting for the blind sector. The node lays each scan out over a who
 
 The node takes each wide run of missing rays of a keyframe for unknown space. That space does not stop a ray, and it does not count for or against a pose. A wall of the keyframe counts only when a ray meets it from the side from which the keyframe saw it. The odometry can therefore go on when the sensor drives backwards out of the area that the keyframe saw. Release 1.0.0 closed such a run with a straight line, and a match that started beyond that line had no result (all read from the code).
 
-A scan can become the keyframe only when two neighbouring rays of it meet the same wall. The first keyframe also needs a range on enough of the rays that the sensor has, or ranges on all sides. The setting `keyframe_seen_share` says how many are enough, and it ships as 0.5. When the sensor sees the whole turn, each later keyframe needs ranges on all sides. A narrower sensor cannot meet that rule in an open place, so the rule does not hold for it. A sensor that leaves out more than `widest_bridge` of the turn counts as a narrower one (all read from the code). [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe) says what this costs.
+A scan can become the keyframe only when two neighbouring rays of it meet the same wall. The first keyframe also needs a range on enough of the rays that the sensor has, or ranges on all sides. The setting `keyframe_seen_share` says how many are enough, and it ships as 0.5. A later keyframe needs enough ranges beside the keyframe before it. The setting `keyframe_replacement_share` says how many, and it ships as 0.518, which is about half (all read from the code). [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe) says what the two rules do for a covered sensor.
 
 ### When a scan is matched twice
 
@@ -134,7 +132,7 @@ The node has no warning of its own for rays that do not fix the pose. The covari
 
 Start with the shipped file. These settings of the odometry file matter more for a narrow sensor than for one that sees a whole turn.
 
-`keyframe_seen_share` matters when the sensor starts in an open place. With 180 to 200 degrees and a range of 10 m, no drive that started in front of a building got a pose (measured). A value of 0.35 lets such a sensor start there (derived). Do not lower it for a sensor that sees the whole turn, see [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe).
+`keyframe_seen_share` matters when the sensor starts in an open place. With 180 to 200 degrees and a range of 10 m, no drive that started in front of a building got a pose (measured). A value of 0.35 lets such a sensor start there (derived).
 
 `keyframe_overlap` takes a new keyframe when too few rays of a scan count in its match. It ships as 0.0, which is off, so `keyframe_distance` and `keyframe_angle` decide alone. One other rule was run on the same drives. It has `keyframe_distance` at 0.50, `keyframe_overlap` at 0.9, and `keyframe_angle` at 4.0, which no turn reaches. Each cell of the table gives the lost drives of 216 and the median position error over 5 m, at a range noise of 0.03 m (measured).
 

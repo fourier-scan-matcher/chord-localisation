@@ -54,6 +54,13 @@ ArcEnd arcEnd(double turn)
   return {std::sin(turn) / turn, (1.0 - std::cos(turn)) / turn};
 }
 
+/** @brief Returns how many rays of a scan have a range. */
+double rangeCountOf(const std::vector<double>& scan)
+{
+  return static_cast<double>(
+    std::ssize(scan) - std::ranges::count_if(scan, isMissing));
+}
+
 /** @brief Returns the motion that keeps the speed and the turning rate of
  * another for `ratio` times as long. */
 Pose scaledMotion(const Pose& motion, double ratio)
@@ -287,18 +294,17 @@ bool Odometry::canBeFirstKeyframe(const StampedScan& scan) const
 {
   const std::size_t rays_in_view =
     scan.rays_in_view > 0 ? scan.rays_in_view : scan.ranges.size();
-  const auto missing = std::ranges::count_if(scan.ranges, isMissing);
-  const double seen = static_cast<double>(std::ssize(scan.ranges) - missing);
   const double least =
     settings_.keyframe_seen_share * static_cast<double>(rays_in_view);
   return can_be_keyframe_(scan.ranges) &&
-    (seen >= least || goesAroundSensor(scan.ranges));
+    (rangeCountOf(scan.ranges) >= least || goesAroundSensor(scan.ranges));
 }
 
 bool Odometry::canReplaceKeyframe(const StampedScan& scan) const
 {
-  return can_be_keyframe_(scan.ranges) &&
-    (!scan.sees_whole_turn || goesAroundSensor(scan.ranges));
+  const double least = settings_.keyframe_replacement_share *
+    rangeCountOf(keyframes_.front().scan);
+  return can_be_keyframe_(scan.ranges) && rangeCountOf(scan.ranges) >= least;
 }
 
 std::vector<Keyframe> Odometry::keyframesFromNewest() const

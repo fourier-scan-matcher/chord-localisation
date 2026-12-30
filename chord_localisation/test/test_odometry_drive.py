@@ -81,6 +81,7 @@ LIMITED_NODE = 'chord_localisation_limited'
 NARROW_NODE = 'chord_localisation_narrow'
 NO_WALL_NODE = 'chord_localisation_no_wall'
 LOW_SHARE_NODE = 'chord_localisation_low_share'
+LOW_REPLACEMENT_NODE = 'chord_localisation_low_replacement'
 HALF_TURN_NODE = 'chord_localisation_half_turn'
 THIRD_OF_A_TURN_NODE = 'chord_localisation_third_of_a_turn'
 BACKING_NODE = 'chord_localisation_backing'
@@ -162,6 +163,10 @@ def generate_test_description():
         LOW_SHARE_NODE: interface_node(
             {'mode': 'odometry',
              'keyframe_seen_share': SHARE_BELOW_A_THIRD}, LOW_SHARE_NODE),
+        LOW_REPLACEMENT_NODE: interface_node(
+            {'mode': 'odometry', 't_bound': SMALL_TURN,
+             'keyframe_replacement_share': SHARE_BELOW_A_THIRD},
+            LOW_REPLACEMENT_NODE),
         **{name: interface_node({'mode': 'odometry', **SHIPPED_START}, name)
            for name in (HALF_TURN_NODE, THIRD_OF_A_TURN_NODE, BACKING_NODE,
                         PAUSED_NODE, NARROW_PAUSED_NODE)},
@@ -529,9 +534,10 @@ class TestScansThatSeePartOfATurn(OdometryCase):
         self.assertIsNotNone(self.send(), 'no odometry came after that scan')
 
 
-def scan_covered_but_for_a_third():
+def scan_covered_but_for_a_third(first_ray=0):
     """Return the ranges of a whole turn of which only a third is seen."""
-    return [distance if ray < RAYS_OF_A_THIRD else float('inf')
+    seen = range(first_ray, first_ray + RAYS_OF_A_THIRD)
+    return [distance if ray in seen else float('inf')
             for ray, distance in enumerate(room_scan(*REST))]
 
 
@@ -579,6 +585,29 @@ class TestLowerSeenShare(OdometryCase):
         self.assertIsNotNone(
             self.harness.step_after(build_scan(stamp_of(1), REST)),
             'the covered scan did not start the odometry')
+
+
+class TestLowerReplacementShare(OdometryCase):
+
+    node_name = LOW_REPLACEMENT_NODE
+
+    def test_a_covered_scan_replaces_the_keyframe(self):
+        """
+        Take a third of the rays as the keyframe when the setting allows it.
+
+        The last scan sees only the third across from that keyframe, so none of
+        its rays has a wall to be compared with.
+        """
+        self.assertIsNone(self.harness.step_after(
+            build_scan(stamp_of(0), REST), 1.5))
+        self.assertIsNotNone(
+            self.harness.step_after(
+                scan_message(stamp_of(1), scan_covered_but_for_a_third())),
+            'the covered scan led to no odometry')
+
+        self.assertIsNone(self.harness.step_after(
+            scan_message(stamp_of(2),
+                         scan_covered_but_for_a_third(SCAN_SIZE // 2)), 1.5))
 
 
 class TestPausedDrive(OdometryCase):

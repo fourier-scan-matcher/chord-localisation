@@ -837,6 +837,10 @@ void Interface::declareParameters()
     "Odometry mode. The first keyframe has a range on at least this share of "
     "the rays of the sensor, or ranges on all sides of it. 0 switches this "
     "rule off.");
+  declare("keyframe_replacement_share", odometry.keyframe_replacement_share,
+    "Odometry mode. A scan replaces the keyframe only when it has at least "
+    "this share of the number of ranges of the keyframe. 0 switches this rule "
+    "off.");
   declare("start_from_previous_motion", odometry.start_from_previous_motion,
     "Odometry mode. Starts a match where the previous motion leads when it is "
     "continued, and not at the keyframe.");
@@ -1179,6 +1183,8 @@ OdometrySettings Interface::readOdometrySettings() const
   settings.keyframe_angle_rad = readNotNegative("keyframe_angle");
   settings.keyframe_overlap = readShare("keyframe_overlap");
   settings.keyframe_seen_share = readShare("keyframe_seen_share");
+  settings.keyframe_replacement_share =
+    readShare("keyframe_replacement_share");
   settings.start_from_previous_motion =
     get_parameter("start_from_previous_motion").as_bool();
   settings.start_from_wheel_odometry =
@@ -1365,8 +1371,7 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
   scan_matches_.clear();
   const Clock::time_point match_start = Clock::now();
   const std::optional<Pose> matched = odometry_->process(
-    {stamp.seconds(), laid_out.ranges, wheel_pose, laid_out.rays_in_view,
-      seesWholeTurn(sensor_scan, estimate_settings_.widest_bridge_rad)});
+    {stamp.seconds(), laid_out.ranges, wheel_pose, laid_out.rays_in_view});
   const double execution_time = secondsSince(match_start);
 
   const double scan_interval = (stamp - previous_stamp_).seconds();
