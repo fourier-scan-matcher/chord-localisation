@@ -374,8 +374,12 @@ class SchedulePass
   std::optional<Eigen::Matrix3d> covariance(
     const Eigen::Matrix<double, Count, Count>& fit_matrix);
 
+  /** @brief Computes the slopes of the virtual scan of the current pose, with
+   * jumps cut to the limit. */
+  void setSlopes();
+
   /** @brief Computes how the range of every ray of the virtual scan changes
-   * with the current pose, with jumps cut to the limit. */
+   * with the current pose, from the slopes of that scan. */
   void setDerivatives();
 
   /** @brief Returns the limit on the range differences whose median absolute
@@ -407,11 +411,13 @@ class SchedulePass
    * least median difference. */
   void takeBestCandidate();
 
-  /** @brief Decides whether the scan fixes the depth of the walls, and starts
-   * the depth and the limit from it. */
+  /** @brief Computes the derivatives with which the last stage begins. It
+   * decides whether the scan fixes the depth of the walls, and starts the depth
+   * and the limit from it. */
   void startDepth();
 
-  /** @brief Returns the cut cost of the trial scan with a depth. */
+  /** @brief Returns the cut cost of the trial scan with a depth. When the
+   * depth is an unknown, the slopes become those of the trial scan. */
   double trialCost(double depth_m);
 
   /** @brief Returns the range difference of a ray at the current pose and
@@ -428,7 +434,7 @@ class SchedulePass
 
   /** @brief Returns the normal equations of the rays whose range difference
    * lies within the limit at the current pose. */
-  NormalEquations rayEquations();
+  NormalEquations rayEquations() const;
 
   /**
    * @brief Tries the step that the equations give, with more damping after
@@ -619,6 +625,7 @@ Pose SchedulePass::turnToScan(const Pose& pose)
     std::ranges::min_element(scores) - scores.begin() - most_turns;
   limit_ = limitFor(median(differencesAfterTurn(firstRayOf(first_turns))));
   margin_m_ = std::isfinite(limit_) ? limit_ : 0.0;
+  setSlopes();
   setDerivatives();
 
   const std::ptrdiff_t best_turns = nearestOfBest(candidates, rays_per_turn);
@@ -631,9 +638,13 @@ double SchedulePass::margin() const
   return margin_m_;
 }
 
-void SchedulePass::setDerivatives()
+void SchedulePass::setSlopes()
 {
   limitedSlopes(estimate_.scan, limit_, slopes_);
+}
+
+void SchedulePass::setDerivatives()
+{
   derivatives_ = rangeDerivatives(slopes_, estimate_.pose.heading);
   if (solves_depth_)
   {
@@ -780,6 +791,7 @@ std::optional<Eigen::Matrix3d> SchedulePass::covariance(
     {
       return range > 0.0 ? range : virtual_range;
     });
+  slopes_.depth.clear();
   limitedSlopes(trial_scan_, limit_, slopes_);
   const std::vector<Eigen::Vector3d> scan_derivatives =
     rangeDerivatives(slopes_, estimate_.pose.heading);
@@ -931,11 +943,17 @@ void SchedulePass::takeBestCandidate()
  * is 0 or infinite.
  *
  * Where the reference allows it, the depth of its walls is a fourth unknown.
+ * The cost of a trial then needs the slopes of its scan, so they are already
+ * there after a step.
  */
 void SchedulePass::runLastStage()
 {
-  startDepth();
   if (!(limit_ > 0.0) || std::isinf(limit_))
+  {
+    return;
+  }
+  startDepth();
+  if (!(limit_ > 0.0))
   {
     return;
   }
@@ -960,6 +978,11 @@ void SchedulePass::runLastStage()
     {
       break;
     }
+    if (!solves_depth_)
+    {
+      setSlopes();
+    }
+    setDerivatives();
     equations = rayEquations();
   }
   if (!solves_depth_)
@@ -986,12 +1009,14 @@ void SchedulePass::runLastStage()
 void SchedulePass::startDepth()
 {
   const double bound_m = references_.front().depth_bound_m;
-  if (!(bound_m > 0.0) || !(limit_ > 0.0) || std::isinf(limit_))
+  solves_depth_ = bound_m > 0.0;
+  slopes_.depth.resize(solves_depth_ ? scan_.size() : 0);
+  setSlopes();
+  setDerivatives();
+  if (!solves_depth_)
   {
     return;
   }
-  solves_depth_ = true;
-  slopes_.depth.resize(scan_.size());
   const NormalEquations equations = rayEquations();
   const DepthEquation depth =
     depthEquation(equations, equations.matrix.partialPivLu());
@@ -1011,8 +1036,14 @@ void SchedulePass::startDepth()
     ray_values_[count] = std::abs(differenceAt(ray));
     count += measured_[ray] * known_[ray] > 0.0 ? 1 : 0;
   }
-  limit_ = std::min(limit_,
-    limitFor(median(std::span(ray_values_).first(count))));
+  const double limit_m =
+    limitFor(median(std::span(ray_values_).first(count)));
+  if (limit_m < limit_)
+  {
+    limit_ = limit_m;
+    setSlopes();
+    setDerivatives();
+  }
 }
 
 double SchedulePass::trialCost(double depth_m)
@@ -1037,9 +1068,8 @@ bool SchedulePass::isWithinLimit(std::size_t ray) const
     std::abs(differenceAt(ray)) <= limit_;
 }
 
-NormalEquations SchedulePass::rayEquations()
+NormalEquations SchedulePass::rayEquations() const
 {
-  setDerivatives();
   NormalEquations equations{Eigen::Matrix3d::Zero(), Eigen::Vector3d::Zero()};
   for (std::size_t ray = 0; ray < scan_.size(); ++ray)
   {
@@ -1252,7 +1282,7 @@ void SchedulePass::computeDifferences(std::span<const double> virtual_scan,
 void SchedulePass::linearise(bool without_far_rays)
 {
   const std::vector<double>& virtual_scan = estimate_.scan;
-  limitedSlopes(virtual_scan, limit_, slopes_);
+  setSlopes();
   std::ranges::copy(weights_, ray_values_.begin());
   if (without_far_rays)
   {

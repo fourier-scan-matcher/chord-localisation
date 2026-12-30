@@ -284,7 +284,7 @@ Without its steps, the median heading error grows by 1 to 10 %. The mean positio
 
 The code takes the limit of the last stage again from the rays within the limit, until it falls no further. This keeps rays that meet things which the reference lacks from widening the limit.
 
-Let a share e of the rays be wrong by more than the limit. The median of all sizes is then the quantile `0.5 / (1 - e)` of the sizes of the right ones. With Gaussian noise the limit grows by the factor (derived)
+Let a share e below one half of the rays be wrong by more than the limit that is taken once. The median of all sizes is then the quantile `0.5 / (1 - e)` of the sizes of the right ones. With Gaussian noise the limit grows by the factor (derived)
 
 ```
 factor = 1.4826 * inverse of the normal distribution at (0.5 + 0.25 / (1 - e))
@@ -295,7 +295,7 @@ factor = 1.4826 * inverse of the normal distribution at (0.5 + 0.25 / (1 - e))
 | Limit taken once, times the right one | 1.00 | 1.13 | 1.32 | 1.58 | 2.05 | 2.51 | 3.46 |
 | Settled limit, times the right one | 1.00 | 1.00 | 1.01 | 1.01 | 1.02 | 1.03 | 1.03 |
 
-The first row follows from the formula, and the second one was computed from drawn Gaussian numbers.
+The first row follows from the formula, and the second one was computed from drawn Gaussian numbers. The errors of the wrong rays were drawn evenly between -100 and 100 deviations of the right ones. So 4 % of the wrong rays lie within the right limit, and they widen the settled one a little. When every wrong ray lies beyond the limit that is taken once, the settled limit is 1.00 times the right one at 10, 30 and 45 % of wrong rays (measured on drawn numbers).
 
 - The code leaves out the rays beyond the limit and takes the median of the others. The limit cannot rise by this, and each round that goes on leaves out at least one ray. So the rounds end (derived).
 - For Gaussian noise the cut at four deviations leaves the median nearly where it was. A scan without wrong rays therefore keeps its limit (derived). In nine groups of simulated matches the mean position error changed by -0.17 to +0.15 % (measured on a development version).
@@ -369,7 +369,7 @@ The field `depth_m` is positive when the walls lie behind their drawn place. Aft
 
 A depth that is found need not be one constant of the map. On four recordings of a truck with a Pepperl+Fuchs R2000 UHD, its median was 14 to 18 mm. Two recordings of a truck with a SICK LRS-4000 were corrected against an older map. There, 48 and 50 % of the corrections had the depth on its bound of 25 mm, and the depth changed with the place of the truck (all measured on a development version). It then takes up another error of the map too, or the depth differs between parts of that map (inferred). A depth for each part of the hall would tell the two apart.
 
-The search for the depth makes a correction slower. On a recording of a truck with a SICK LRS-4000 at 9000 rays, the median time of a correction was 1.27 times that without the depth, and a correction had 2.7 more casts in the mean. Outside the casts, about three quarters of the added time went to the slopes of the virtual scans (all measured).
+The search for the depth makes a correction slower. On a recording of a truck with a SICK LRS-4000 at 9000 rays, the median time of a correction was 1.18 times that without the depth, and a correction had 2.7 more casts in the mean. Outside the casts, about two thirds of the added time went to the slopes of the virtual scans (all measured).
 
 ## Missing rays and bridges
 
@@ -1115,6 +1115,7 @@ The tests check what a caller sees, through the public headers and the running n
 | The choice of the pose before the limit settles, with 35 % of the ranges 0.2 m too short | The fit of the start and of the end of one stage, by the first limit and by the limit that settles at the start, computed by the test | none. The two limits choose differently in each of the 100 draws. With a limit that settled before the choice, 99 of the draws failed (both measured with this version) |
 | The settled limit, with up to 45 % of wrong rays | The true pose, over 100 noisy draws | Four deviations of a least-squares fit to the right rays alone |
 | The depth of the walls | The distance by which the test moved all walls, and the true pose | 1 mm and 0.0001 rad, the step at which a stage ends |
+| The limit on the jumps after the depth, in a room with pilasters 0.08 m deep | The true pose, one step away from 36 starts that lie 2 mm around it | A tenth of that distance in the mean. It was 0.031 of it, and 0.389 with the slopes from before the depth lowered the limit (both measured with this version) |
 | No depth | None when the reference knows one wall or one corner only, over 50 noisy draws | none |
 | The covariance | The RMS error of many noisy scans over the RMS deviation that the covariances give | 0.85 to 1.15, and 0.75 to 1.3 with half of the rays missing in both scans |
 | No covariance | None when one ray alone fixes a direction, and none from three rays | none |

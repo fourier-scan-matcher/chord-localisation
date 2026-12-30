@@ -1117,11 +1117,10 @@ INSTANTIATE_TEST_SUITE_P(Shares, SolveWithUnexplainedRays, ::testing::Values(
   WrongShares{0.0, 0.0}, WrongShares{0.2, 0.0}, WrongShares{0.4, 0.0},
   WrongShares{0.4, 0.05}));
 
-/** @brief Returns the irregular room with every wall moved inwards. Each corner
- * goes to where the two moved walls cross. */
-Polygon roomWithWallsInwards(double depth_m)
+/** @brief Returns a room with every wall moved inwards. Each corner goes to
+ * where the two moved walls cross. */
+Polygon withWallsInwards(const Polygon& room, double depth_m)
 {
-  const Polygon room = irregularRoom();
   const auto inwardNormal = [&room](std::size_t tail)
   {
     const Point& from = room[tail % room.size()];
@@ -1140,6 +1139,45 @@ Polygon roomWithWallsInwards(double depth_m)
       room[i].y + scale * (before.y + after.y)});
   }
   return moved;
+}
+
+/** @brief Returns the irregular room with every wall moved inwards. */
+Polygon roomWithWallsInwards(double depth_m)
+{
+  return withWallsInwards(irregularRoom(), depth_m);
+}
+
+/** @brief Returns the irregular room with a row of pilasters along every wall.
+ * They stand out from the wall by a height, and are as wide as the parts of the
+ * wall between them. */
+Polygon roomWithPilasters(double height_m)
+{
+  const std::size_t pilasters_per_wall = 4;
+  const double width = 0.5;
+  const Polygon room = irregularRoom();
+  Polygon with_pilasters;
+  for (std::size_t i = 0; i < room.size(); ++i)
+  {
+    const Point& from = room[i];
+    const Point& to = room[(i + 1) % room.size()];
+    const double length = std::hypot(to.x - from.x, to.y - from.y);
+    const Point inwards{(from.y - to.y) / length, (to.x - from.x) / length};
+    const auto corner = [&](double pilasters, double out_m)
+    {
+      const double share = pilasters / static_cast<double>(pilasters_per_wall);
+      return Point{std::lerp(from.x, to.x, share) + out_m * inwards.x,
+        std::lerp(from.y, to.y, share) + out_m * inwards.y};
+    };
+    with_pilasters.push_back(from);
+    for (std::size_t j = 0; j < pilasters_per_wall; ++j)
+    {
+      const double start = static_cast<double>(j) + 0.5 * (1.0 - width);
+      const double end = start + width;
+      with_pilasters.insert(with_pilasters.end(), {corner(start, 0.0),
+        corner(start, height_m), corner(end, height_m), corner(end, 0.0)});
+    }
+  }
+  return with_pilasters;
 }
 
 /** @brief How far the walls of a reference may lie from their drawn place in
@@ -1181,6 +1219,40 @@ TEST_P(SolveWithDeeperWalls, FindsDepthAndTruePose)
 
 INSTANTIATE_TEST_SUITE_P(Depths, SolveWithDeeperWalls,
   ::testing::Values(0.02, 0.01, -0.01, -0.02));
+
+/** @brief The first step of the last stage cuts jumps by the limit that is left
+ * after the depth, and the expected values are the true pose and the depth by
+ * which the test moves the drawn walls. */
+TEST(Solve, CutsJumpsByLimitLeftAfterDepth)
+{
+  Parameters parameters;
+  parameters.steps_per_stage = 0;
+  parameters.last_stage_steps = 1;
+  const double depth_m = 0.02;
+  const double height_m = 0.08;
+  const double shift_m = 0.002;
+  const double largest_share = 0.1;
+  const std::size_t start_count = 36;
+  const Pose truth{2.6, 1.9, 0.4};
+  const Polygon room = roomWithPilasters(height_m);
+  const std::vector<double> scan = scanAt(truth, room, ray_count);
+  Reference reference{withWallsInwards(room, depth_m)};
+  reference.depth_bound_m = depth_bound_m;
+  JointEstimator estimator(parameters, ray_count);
+
+  double sum_m = 0.0;
+  for (std::size_t i = 0; i < start_count; ++i)
+  {
+    const double bearing = static_cast<double>(i) * raySpacing(start_count);
+    const Pose start{truth.x + shift_m * std::cos(bearing),
+      truth.y + shift_m * std::sin(bearing), truth.heading};
+    sum_m += positionDifference(
+      estimator.solve(scan, reference, start, start).pose, truth);
+  }
+
+  EXPECT_LT(sum_m / static_cast<double>(start_count),
+    largest_share * shift_m);
+}
 
 /** @brief The depth of a result stays within the bound when the walls lie twice
  * as deep as the bound allows. */
