@@ -920,7 +920,7 @@ void Interface::declareParameters()
     "The seed of the poses of the restarts. 0 draws it from hardware "
     "entropy.");
   declare("range_noise", 0.0,
-    "The standard deviation of the noise of a range, in metres. With 0 a "
+    "The standard deviation of the noise of a range, in metres. With 0.0 a "
     "match has no acceptance test and no restart.");
 
   declare("schedule", std::vector<std::int64_t>(estimate.schedule.begin(),
@@ -987,11 +987,11 @@ void Interface::declareParameters()
     "leads.");
   declare("odom_frame_id", "odom", "The frame of the wheel odometry.");
   declare("max_speed", odometry.max_speed_m_s,
-    "Odometry mode. The fastest the sensor can move, in metres per second. 0 "
-    "sets no limit.");
+    "Odometry mode. The fastest the sensor can move, in metres per second. "
+    "0.0 sets no limit.");
   declare("max_turn_rate", odometry.max_turn_rate_rad_s,
-    "Odometry mode. The fastest the sensor can turn, in radians per second. 0 "
-    "sets no limit.");
+    "Odometry mode. The fastest the sensor can turn, in radians per second. "
+    "0.0 sets no limit.");
   declare("initial_pose_topic", name + "/initial_pose",
     "Odometry mode. Where an initial pose may be given.");
   declare("path_estimate_topic", name + "/path_estimate",

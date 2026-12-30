@@ -187,7 +187,7 @@ The defaults in the tables are those of the code, which hold when no file sets t
 | `keyframe_angle` | 0.0 | 0.0873, which is 5 degrees |
 | `start_from_previous_motion` | `false` | `true` |
 
-The node reads its settings once, at its start, and they are read-only after that. A later `ros2 param set` is refused. When a setting has a value that the node cannot use, the node names the setting and the value in the log and exits with code 1. `ros2 param describe` prints a short description of every parameter.
+The node reads its settings once, at its start, and they are read-only after that. A later `ros2 param set` is refused. When a setting has a value that the node cannot use, the node names the setting and the value in the log and exits with code 1. A setting whose default has a decimal point needs a value with one, so `max_speed: 0.0` works and `max_speed: 0` stops the node (measured). `ros2 param describe` prints a short description of every parameter.
 
 [Parameters in detail](doc/parameters.md) gives the reasons behind several settings and the measurements that support them.
 
@@ -204,7 +204,7 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `corrects_sweep` | Corrects each scan for the motion of the sensor while the scanner took it. The published pose is then the one at the stamp of the scan. The driver has to give the right stamp and the right `time_increment` for this. [`corrects_sweep`](doc/parameters.md#corrects_sweep) says what wrong ones do and when to switch the correction off. | `true` |
 | `xy_bound` | How far a match may move the pose away from the pose that it starts at, along x and along y, in metres. With 0.2, a match that starts at x = 1.0 m ends at an x from 0.8 to 1.2 m. | 0.2 |
 | `t_bound` | How far a match may turn the pose away from the heading that it starts at, in radians. 0.786 is about 45 degrees. | 0.786 |
-| `range_noise` | The noise of one range of the sensor, in metres, as a standard deviation. It is optional, and 0 means that it is not given. A value above 0 switches on a check of every result, the acceptance test, see [`range_noise`](doc/parameters.md#range_noise). | 0.0 |
+| `range_noise` | The noise of one range of the sensor, in metres, as a standard deviation. It is optional, and 0.0 means that it is not given. A value above 0.0 switches on a check of every result, the acceptance test, see [`range_noise`](doc/parameters.md#range_noise). | 0.0 |
 | `max_recoveries` | The most times that a match starts again after a failed acceptance test. Without `range_noise` it has no effect. | 10 |
 | `rng_seed` | The seed of the random poses from which a match starts again. 0 draws the seed from hardware entropy. Without `range_noise` it has no effect. | 0 |
 | `scan_qos_reliability` | `reliable` or `best_effort`. Any other value is refused at start. Sensor drivers commonly publish `best_effort`, and a `reliable` subscription receives nothing from them. | `reliable` |
@@ -224,12 +224,12 @@ Write frame ids without a leading slash, because tf2 rejects one.
 | `path_estimate_topic` | Where the whole trajectory is published. | `<node name>/path_estimate` |
 | `lo_topic` | Where the displacement since the last scan that got a pose is published. | `<node name>/lo` |
 | `lo_frame_id` | The parent frame of the motion between the last two scans, in the messages on `lo_topic` and in the transform that the node publishes. | `lo` |
-| `keyframe_distance` | How far from the keyframe a match has to lie, in metres, for its scan to become the new keyframe. With 0 every scan becomes the keyframe, whatever `keyframe_angle` is. | 0.0 |
-| `keyframe_angle` | How far a match has to be turned from the keyframe, in radians, for its scan to become the new keyframe. With 0 every scan becomes the keyframe, whatever `keyframe_distance` is. | 0.0 |
+| `keyframe_distance` | How far from the keyframe a match has to lie, in metres, for its scan to become the new keyframe. With 0.0 every scan becomes the keyframe, whatever `keyframe_angle` is. | 0.0 |
+| `keyframe_angle` | How far a match has to be turned from the keyframe, in radians, for its scan to become the new keyframe. With 0.0 every scan becomes the keyframe, whatever `keyframe_distance` is. | 0.0 |
 | `start_from_previous_motion` | Starts each match where the sensor would be if it had kept its last speed and turning rate since the last scan that got a pose. While no previous motion is known, a match starts at the last pose. When it is off, each match starts at the pose of the keyframe, unless `start_from_wheel_odometry` is on. | `false` |
 | `start_from_wheel_odometry` | Starts each match from the motion of the wheel odometry since the last scan that got a pose. The node reads it from the transform tree, as the place of the scan's frame in `odom_frame_id` at the stamp of each scan. A scan that the tree cannot place starts as `start_from_previous_motion` says, and so does the scan after it. While the tree holds no route between the two frames, a scan does not wait. | `false` |
-| `max_speed` | The fastest that the sensor can move, in metres per second. A match that moves it faster since the last scan that got a pose is refused. A scan whose stamp is not later than that of the last one is not checked. 0 sets no limit. | 0.0 |
-| `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0 sets no limit. | 0.0 |
+| `max_speed` | The fastest that the sensor can move, in metres per second. A match that moves it faster since the last scan that got a pose is refused. A scan whose stamp is not later than that of the last one is not checked. 0.0 sets no limit. | 0.0 |
+| `max_turn_rate` | The fastest that the sensor can turn, in radians per second. A faster match is refused as with `max_speed`. 0.0 sets no limit. | 0.0 |
 | `jump_edges` | `unseen` or `walls`. What the matcher makes of an edge of the keyframe that runs from a near wall to a far wall behind it, such as at the corner of a pillar. `unseen` takes the edge for a place that the keyframe did not see, and `walls` takes it for a wall. `unseen` gave the lower error, see [An earlier scan](doc/chord.md#an-earlier-scan). | `unseen` |
 
 The shipped file needs a start from the previous motion or from the wheel odometry, because its keyframe can lie further away than `xy_bound`. If you switch both off, set `keyframe_distance` to half of `xy_bound` at most. [The start of a match and the keyframes](doc/parameters.md#the-start-of-a-match-and-the-keyframes) gives the reason.

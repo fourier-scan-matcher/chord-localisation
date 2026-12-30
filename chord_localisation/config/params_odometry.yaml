@@ -227,8 +227,8 @@
     # keyframe_angle radians from it. With the values below, that is after
     # 0.50 m or after 5 degrees, whichever comes first. A sensor that drives
     # straight at 1 m/s and scans 10 times a second gets a new keyframe about
-    # every fifth scan. With either setting at 0, every scan becomes the
-    # keyframe.
+    # every fifth scan. With either setting at 0.0, every scan becomes
+    # the keyframe.
     keyframe_distance: 0.50
     keyframe_angle:    0.0873
 
@@ -301,7 +301,7 @@
     tf_lookup_timeout: 0.1
 
     # The fastest that the sensor can move, in metres per second, and turn, in
-    # radians per second. 0 sets no limit.
+    # radians per second. 0.0 sets no limit.
     #
     # The node refuses a match that puts the sensor further from the last scan,
     # or turns it further, than these limits allow in the time between the
