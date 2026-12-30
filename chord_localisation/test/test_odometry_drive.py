@@ -173,12 +173,6 @@ class OdometryCase(NodeCase):
         cls.harness.destroy_node()
         super().tearDownClass()
 
-    def assert_silent(self, proc_output, text, process):
-        """Require that a node does not write a text within a second."""
-        with self.assertRaises(AssertionError):
-            proc_output.assertWaitFor(text, process=process, timeout=1,
-                                      stream='stderr')
-
 
 class TestShippedDrive(OdometryCase):
 

@@ -17,7 +17,7 @@ What the node does with a scan depends on its `time_increment`:
 
 - A value of 0 means that the scan carries no times. The node matches the scan as it came, and gives no warning.
 - A value that is not finite makes the scan unusable. In odometry mode the scan gets no pose. In amelioration mode the correction is refused.
-- The node uses each other value as it is. It does not check whether the value is too large or too small, see [`corrects_sweep`](parameters.md#corrects_sweep).
+- The node uses each other value as it is, with one exception in odometry mode. When the rays of a scan take more than twice the time since the scan before it, the node warns and matches the scan as it came, see [`corrects_sweep`](parameters.md#corrects_sweep).
 
 With `corrects_sweep` off, the node does not read the field and matches each scan as it came.
 

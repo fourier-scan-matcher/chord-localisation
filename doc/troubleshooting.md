@@ -48,7 +48,7 @@ The node corrects each scan for the motion of the sensor, and uses the times tha
 | The pose lies behind the sensor while it drives, by the way that the sensor goes in one turn of the scanner. | It stamps the last ray. |
 | The same, by the way that the sensor goes in half a turn of the scanner. | It stamps the middle of the turn. |
 | In amelioration mode the corrected pose lies behind the robot while it drives, by the way that the robot goes between the stamp of the scan and the stamp of the estimate. | It can be right. The estimates come later than the scans, and [`corrects_sweep`](parameters.md#corrects_sweep) says when to switch the correction off. |
-| In odometry mode the node warns at its second scan of a negative time, for example `Scans -49.761113488 seconds apart carry no velocity between them`. Warnings follow that a pose lies on the bound, or that a match had no result. | It writes `time_increment` in milliseconds or microseconds. |
+| In odometry mode the node warns that the rays of a scan take too long, for example `This scan takes 99.722 s by its time_increment, but it came 0.100 s after the scan before it, so it is matched as it came`. The pose of each such scan is the one without the correction. | It writes `time_increment` in milliseconds or microseconds, or its stamps are uneven. When the first time of the warning is the one that your scanner needs for a scan, `time_increment` is right and the stamps are uneven. |
 | In amelioration mode the node warns that the sensor could not be placed in `odom_frame_id`, although the wheel odometry runs. Each correction takes longer by up to `tf_lookup_timeout`. | It writes `time_increment` in milliseconds or microseconds. |
 
 ### How to check a scan
@@ -84,6 +84,7 @@ Correct the stamp or the `time_increment` in the driver. If you cannot change th
 
 - For a wrong `time_increment`, set it to `false` in both modes.
 - For a stamp at the last ray or in the middle, set it to `false` in amelioration mode. Leave it on in odometry mode, where the errors were larger without it.
+- For uneven stamps, leave it on in odometry mode. The mean error was smaller with the setting on in all eight simulated drives whose stamps were late by a random time. With 25 scans per second and stamps late by up to 25 ms it was 2.5 mm, against 7.0 mm with the setting off. The largest error can be larger with the setting on. On that drive it was 12.7 mm, against 11.3 mm. With every 20th stamp late by 55 ms it was 50 mm, against 32 mm (all measured).
 - For a driver that already takes the motion out of its scans and still writes a `time_increment`, set it to `false` in both modes. The node takes the motion out a second time otherwise (read from the code).
 
 ### A correction without the wheel odometry

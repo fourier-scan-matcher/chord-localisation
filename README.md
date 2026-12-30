@@ -265,7 +265,7 @@ These settings belong to the matching method, and both modes read them. You shou
 | A correction is refused because the estimate names another frame | the frame of the estimate against `global_frame_id` |
 | A correction is refused because the place of the sensor on the robot cannot be read | the transform between `robot_frame_id` and the frame of the scan |
 | The log says that the published pose lies on the bound | the pose, which may be wrong. The start of the match can lie further from the true pose than `xy_bound` or `t_bound` |
-| The pose lies behind the sensor while it drives, or the odometry is lost soon after `start` | the stamp and the `time_increment` of the scans, see [The times in the scans of a driver](doc/troubleshooting.md#the-times-in-the-scans-of-a-driver) |
+| The pose lies behind the sensor while it drives, or the node warns that a scan takes too long by its `time_increment` | the stamp and the `time_increment` of the scans, see [The times in the scans of a driver](doc/troubleshooting.md#the-times-in-the-scans-of-a-driver) |
 
 A refused correction publishes no pose. The reason is a sentence. `correct_once` returns it as its message. For an estimate that arrived on the topic, the node logs it as a warning, at most every ten seconds. [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose. It also says how far you can rely on the warning about the bounds.
 

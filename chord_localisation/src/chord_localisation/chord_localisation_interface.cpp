@@ -98,6 +98,12 @@ constexpr std::size_t rays_per_period = 2;
  * ray from the next. */
 constexpr double greatest_first_angle_rad = 4.0 * std::numbers::pi;
 
+/** @brief The most intervals between two stamps that the rays of one scan may
+ * take. Right times gave up to 1.59 intervals, with a driver whose stamps
+ * jitter. With wrong times, the odometry of one simulated drive held at 2
+ * intervals and ran away at 2.5 (all measured). */
+constexpr double greatest_sweep_intervals = 2.0;
+
 using Clock = std::chrono::steady_clock;
 
 double secondsSince(const Clock::time_point& start)
@@ -1424,6 +1430,11 @@ void Interface::refuse(const std::string& problem) const
  * rays the other way, and hardly moves the pose. Counted from the stamp, all
  * rays would move the same way, and the error would grow from scan to scan. The
  * pose at the stamp is worked out afterwards, and `odometry_` never sees it.
+ *
+ * A scan that takes far longer than the time since the stamp of the scan before
+ * it has wrong ray times or an uneven stamp, and is matched without its times.
+ * The first scan has no scan before it, so its wrong times show at the second
+ * one. Its pose, placed in the middle of the scan, then goes back to its stamp.
  */
 void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
 {
@@ -1448,8 +1459,9 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
   }
 
   const SensorScan sensor_scan = sensorScanOf(*scan);
-  const double time_increment_s = corrects_sweep_ ? scan->time_increment : 0.0;
-  if (const std::string problem = raysProblemOf(sensor_scan, time_increment_s,
+  const double given_increment_s =
+    corrects_sweep_ ? scan->time_increment : 0.0;
+  if (const std::string problem = raysProblemOf(sensor_scan, given_increment_s,
       estimate_settings_.schedule);
     !problem.empty())
   {
@@ -1473,6 +1485,23 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
     return;
   }
 
+  const rclcpp::Time stamp(scan->header.stamp);
+  const double scan_interval =
+    previous_stamp_ ? (stamp - *previous_stamp_).seconds() : 0.0;
+  const double given_sweep_s = sweepOf(*scan, given_increment_s);
+  const bool has_wrong_times = scan_interval > 0.0 &&
+    given_sweep_s > greatest_sweep_intervals * scan_interval;
+  if (has_wrong_times)
+  {
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), slow_interval_ms,
+      "This scan takes %.3f s by its time_increment, but it came %.3f s after "
+      "the scan before it, so it is matched as it came. Check the "
+      "time_increment, which has to be in seconds, and the stamps",
+      given_sweep_s, scan_interval);
+    previous_sensor_time_ = std::min(previous_sensor_time_, *previous_stamp_);
+  }
+  const double time_increment_s = has_wrong_times ? 0.0 : given_increment_s;
+
   const std::size_t ray_count =
     size_scan_ > 0 ? size_scan_ : raysPerTurn(sensor_scan.spacing_rad);
   const auto [laid_out, ray_times] =
@@ -1491,14 +1520,12 @@ void Interface::scanCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr scan)
   }
 
   const double half_sweep_s = 0.5 * sweepOf(*scan, time_increment_s);
-  const rclcpp::Time stamp(scan->header.stamp);
   const Clock::time_point match_start = Clock::now();
   const std::optional<Pose> matched = odometry_->process(
     {stamp.seconds(), laid_out.ranges, wheel_pose,
       {ray_times.first_s - half_sweep_s, ray_times.spacing_s}});
   const double execution_time = secondsSince(match_start);
 
-  const double scan_interval = (stamp - previous_stamp_).seconds();
   previous_stamp_ = stamp;
   const rclcpp::Time middle =
     stamp + rclcpp::Duration::from_seconds(half_sweep_s);

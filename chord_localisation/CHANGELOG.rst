@@ -13,7 +13,8 @@ Forthcoming
   the first ray. A driver that writes other values gives wrong poses. The page
   ``doc/troubleshooting.md`` shows how to check a driver and what to set. With
   ``corrects_sweep`` on, a scan whose ``time_increment`` is not finite is
-  refused.
+  refused. In odometry mode, a scan whose rays take more than twice the time
+  since the scan before it is matched as it came, with a warning.
 * Reads ``odom_frame_id`` in amelioration mode too. The motion of the sensor
   during a scan comes from the wheel odometry there. Without the wheel odometry
   the node warns and matches the scan as it came.

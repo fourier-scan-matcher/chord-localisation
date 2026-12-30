@@ -60,6 +60,7 @@ from chord_amelioration_test_support import (
 )
 from chord_localisation_test_support import (
     compose,
+    FIRST_STAMP,
     Harness,
     interface_node,
     NARROW_FIRST_ANGLE,
@@ -78,6 +79,7 @@ from chord_localisation_test_support import (
     shipped_parameters,
     SHIPPED_START,
     stamp_of,
+    THIRD_STAMP,
     UPSIDE_DOWN,
     UPSIDE_DOWN_SENSOR_FRAME,
 )
@@ -96,6 +98,11 @@ WHEEL_NODE = 'chord_localisation_wheel'
 ROLLING_NODE = 'chord_localisation_rolling'
 REPLAYED_NODE = 'chord_localisation_replayed'
 HALVED_NODE = 'chord_localisation_halved'
+MILLISECONDS_NODE = 'chord_localisation_milliseconds'
+UNEVEN_NODE = 'chord_localisation_uneven'
+OVERLONG_NODE = 'chord_localisation_overlong'
+EARLY_NODE = 'chord_localisation_early'
+REFUSED_NODE = 'chord_localisation_refused'
 
 AMELIORATION_NODE = 'chord_localisation_amelioration'
 UNCORRECTED_AMELIORATION_NODE = 'chord_localisation_uncorrected_amelioration'
@@ -111,6 +118,9 @@ SPEED = 1.0
 TURN_RATE = 0.5
 ACCELERATION = 0.25
 TIME_INCREMENT = SCAN_PERIOD / SCAN_SIZE
+MILLISECONDS_PER_SECOND = 1000.0
+TOO_LONG = 2.5
+TAKES_TOO_LONG = 'by its time_increment, but it came'
 
 POSITION_BOUND = 0.015
 HEADING_BOUND = 0.006
@@ -120,6 +130,8 @@ WHEEL_XY_BOUND = 0.05
 DRIVE_START = (4.0, 0.5, 0.0)
 REST = 0.3
 SCANS_BEFORE_THE_JUMP = 5
+UNEVEN_STAMPS = (FIRST_STAMP, (FIRST_STAMP[0], 140000000), THIRD_STAMP)
+STAMPS_NEAR_ZERO = ((0, 40000000), (0, 140000000))
 SCANS_OF_THE_DRIVE = round(
     (REST + 0.5 * SPEED / ACCELERATION + 2.0 * math.pi / TURN_RATE)
     / SCAN_PERIOD)
@@ -143,9 +155,13 @@ def generate_test_description():
             {**odometry, 'corrects_sweep': False}, UNCORRECTED_NODE),
         **{name: interface_node(odometry, name)
            for name in (STILL_NODE, UNTIMED_NODE, AHEAD_NODE,
-                        CLOCKWISE_NODE, ROLLING_NODE, REPLAYED_NODE)},
+                        CLOCKWISE_NODE, ROLLING_NODE, REPLAYED_NODE,
+                        MILLISECONDS_NODE, UNEVEN_NODE, OVERLONG_NODE,
+                        EARLY_NODE)},
         HALVED_NODE: interface_node(
             {**odometry, 'size_scan': SCAN_SIZE // 2}, HALVED_NODE),
+        REFUSED_NODE: interface_node(
+            {**odometry, 'max_speed': 2.0 * SPEED}, REFUSED_NODE),
         WHEEL_NODE: interface_node(
             {**odometry, 'start_from_previous_motion': False,
              'start_from_wheel_odometry': True,
@@ -234,6 +250,13 @@ def without_times(scan):
     return untimed
 
 
+def mistimed(scan, factor):
+    """Return a scan whose time_increment is too large by a factor."""
+    slower = copy.deepcopy(scan)
+    slower.time_increment *= factor
+    return slower
+
+
 def on_the_wheels(scan):
     """Return a scan of the laser that the wheel odometry places."""
     placed = copy.deepcopy(scan)
@@ -300,11 +323,15 @@ class TestOdometryOfAMovingLaser(MovingLaserCase):
                 (STILL_NODE, scans(time_increment=0.0)),
                 (AHEAD_NODE, ahead),
                 (HALVED_NODE, ahead),
-                (CLOCKWISE_NODE, scans(first_angle=math.pi, turning=-1)))}
+                (CLOCKWISE_NODE, scans(first_angle=math.pi, turning=-1)),
+                (MILLISECONDS_NODE, [mistimed(scan, MILLISECONDS_PER_SECOND)
+                                     for scan in swept]))}
         results[WHEEL_NODE] = cls.results_of(
             WHEEL_NODE, [on_the_wheels(scan) for scan in ahead],
             has_wheels=True)
         cls.poses = {name: poses for name, (poses, _) in results.items()}
+        cls.velocities = {
+            name: velocities for name, (_, velocities) in results.items()}
 
     @staticmethod
     def results_of(node_name, scans, has_wheels=False):
@@ -457,6 +484,93 @@ class TestOdometryOfAMovingLaser(MovingLaserCase):
 
         self.assertEqual(len(velocities), len(scans) - 1)
         self.assertAlmostEqual(velocities[-1].linear.x, SPEED,
+                               delta=SPEED_BOUND)
+
+    def test_10_a_right_scan_after_an_uneven_stamp_gives_no_warning(
+            self, proc_output, chord_localisation_uneven):
+        """
+        Take the times of a scan for right 0.6 of a period after another scan.
+
+        The second stamp is late by 0.4 of a period.
+        """
+        poses, _ = self.results_of(UNEVEN_NODE, [
+            stamped(scan_while_moving(rolling_laser, index), stamp)
+            for index, stamp in enumerate(UNEVEN_STAMPS)])
+
+        self.assertEqual(len(poses), len(UNEVEN_STAMPS) - 1)
+        self.assert_silent(proc_output, TAKES_TOO_LONG,
+                           chord_localisation_uneven)
+
+    def test_11_scans_that_take_two_and_a_half_periods_give_a_warning(
+            self, proc_output, chord_localisation_overlong):
+        """Warn of a time_increment that is 2.5 times too large."""
+        self.results_of(OVERLONG_NODE, [
+            mistimed(scan_while_moving(rolling_laser, index), TOO_LONG)
+            for index in range(2)])
+
+        proc_output.assertWaitFor(TAKES_TOO_LONG,
+                                  process=chord_localisation_overlong,
+                                  timeout=10, stream='stderr')
+
+    def test_12_the_first_scan_is_compared_with_no_other(
+            self, proc_output, chord_localisation_early):
+        """Give no warning when the first stamp is 0.04 s after zero."""
+        poses, _ = self.results_of(EARLY_NODE, [
+            stamped(scan_while_moving(rolling_laser, index), stamp)
+            for index, stamp in enumerate(STAMPS_NEAR_ZERO)])
+
+        self.assertEqual(len(poses), len(STAMPS_NEAR_ZERO) - 1)
+        self.assert_silent(proc_output, TAKES_TOO_LONG,
+                           chord_localisation_early)
+
+    def test_13_scans_with_times_in_milliseconds_are_matched_as_they_come(
+            self, proc_output, chord_localisation_milliseconds):
+        """
+        Publish what a node that corrects no scan does, and name both times.
+
+        The times are those of the rays and those between two scans.
+        """
+        self.assertEqual(self.poses[MILLISECONDS_NODE],
+                         self.poses[UNCORRECTED_NODE])
+        self.assertEqual(self.velocities[MILLISECONDS_NODE],
+                         self.velocities[UNCORRECTED_NODE])
+
+        sweep = (SCAN_SIZE - 1) * TIME_INCREMENT * MILLISECONDS_PER_SECOND
+        proc_output.assertWaitFor(
+            'takes %.3f s by its time_increment, but it came %.3f s after'
+            % (sweep, SCAN_PERIOD),
+            process=chord_localisation_milliseconds, timeout=10,
+            stream='stderr')
+
+    def test_14_wrong_times_after_a_refused_scan_keep_the_speed(
+            self, proc_output, chord_localisation_refused):
+        """
+        Time a scan with wrong times from the last pose, two periods before it.
+
+        The scan between them is refused by max_speed, because it was taken two
+        periods further on. The pose of a scan that is matched as it came holds
+        in its middle, so the laser moved for 2.5 periods since the last pose,
+        and the speed is 1.25 m/s. Timed from the refused scan it was 2.5.
+        """
+        harness = Harness(REFUSED_NODE)
+        harness.wait_for_connection()
+        harness.call('start')
+        harness.publish(scan_while_moving(rolling_laser, 0))
+        harness.spin()
+        harness.step_after(scan_while_moving(rolling_laser, 1))
+        harness.publish(
+            stamped(scan_while_moving(rolling_laser, 4), stamp_of(2)))
+        proc_output.assertWaitFor('max_speed',
+                                  process=chord_localisation_refused,
+                                  timeout=10, stream='stderr')
+        harness.step_after(mistimed(scan_while_moving(rolling_laser, 3),
+                                    MILLISECONDS_PER_SECOND))
+        harness.call('stop')
+        speeds = [message.twist.twist.linear.x for message in harness.odometry]
+        harness.destroy_node()
+
+        self.assertEqual(len(speeds), 2)
+        self.assertAlmostEqual(speeds[-1], 2.5 / 2.0 * SPEED,
                                delta=SPEED_BOUND)
 
 

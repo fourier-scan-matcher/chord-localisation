@@ -141,12 +141,15 @@
     # scan of your driver to check both. The time_increment times the number of
     # rays has to be the time that the scanner takes for them.
     #
-    # With a wrong time_increment the odometry can lose its way, for example
-    # with one in milliseconds. Set this to false for such a driver. A driver
-    # that stamps a scan at its last ray gives poses that are late by one turn
-    # of the scanner. Leave this on for such a driver, because the pose is
-    # further off without it. At 1 m/s and 10 scans a second the largest error
-    # of a simulated drive was 0.10 m with this on and 0.15 m with it off.
+    # When the rays of a scan take more than twice the time since the scan
+    # before it, the time_increment is wrong or the stamps are uneven. An
+    # example is a time_increment in milliseconds. The node then warns with both
+    # times and matches the scan as it came. It does not see a smaller fault.
+    #
+    # A driver that stamps a scan at its last ray gives poses that are late by
+    # one turn of the scanner. Leave this on for such a driver, because the pose
+    # is further off without it. At 1 m/s and 10 scans a second the largest
+    # error of a simulated drive was 0.10 m with this on and 0.15 m with it off.
     #
     # Set this to false for a scanner or a simulator that takes all rays at once
     # and still fills in the time_increment. On the same drive with such scans,

@@ -369,11 +369,12 @@ class Interface : public rclcpp::Node
   Pose accumulated_{};
 
   /** @brief The stamp of the last scan that was matched, refused or not. */
-  rclcpp::Time previous_stamp_{0, 0, RCL_ROS_TIME};
+  std::optional<rclcpp::Time> previous_stamp_;
   /** @brief The time of `previous_sensor_`. It is the stamp of that scan. When
    * no motion leads back to that stamp, it is the middle of the scan. That is
    * so for the first scan, and for one whose stamp is not later than the last
-   * one. */
+   * one. It goes back from the middle to the stamp when the next scan is
+   * matched without its ray times. */
   rclcpp::Time previous_sensor_time_{0, 0, RCL_ROS_TIME};
 
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry_publisher_;

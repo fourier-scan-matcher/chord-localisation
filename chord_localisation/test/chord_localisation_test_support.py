@@ -460,3 +460,9 @@ class NodeCase(unittest.TestCase):
                                    delta=position_tolerance, msg=message)
         self.assertAlmostEqual(wrap(found[2] - expected[2]), 0.0,
                                delta=heading_tolerance, msg=message)
+
+    def assert_silent(self, proc_output, text, process):
+        """Require that a node does not write a text within a second."""
+        with self.assertRaises(AssertionError):
+            proc_output.assertWaitFor(text, process=process, timeout=1,
+                                      stream='stderr')
