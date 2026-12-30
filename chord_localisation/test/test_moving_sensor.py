@@ -33,9 +33,9 @@ steady speed. Each node follows the same drive on its own. Only the scans
 differ, or the setting corrects_sweep.
 
 **Amelioration.** The robot drives past the pose of the other correcting mode
-files at the same speed. The transform tree holds the wheel odometry at the
-stamp and one period later. Its frame lies elsewhere than that of the map, so
-only a motion can be read from it.
+files at the same speed. The transform tree holds the wheel odometry from one
+period before the stamp to two periods after it. Its frame lies elsewhere than
+that of the map, so only a motion can be read from it.
 
 **The bounds.** In half a turn of the scanner the laser moves by 50 mm and
 0.025 rad, and that is about how far off a scan puts it that is not corrected.
@@ -53,7 +53,6 @@ import unittest
 
 from chord_amelioration_test_support import (
     AmeliorationHarness,
-    displaced,
     ROBOT_FRAME,
     SENSOR_ON_ROBOT,
     TRUE_ROBOT_POSE,
@@ -135,6 +134,12 @@ WHEEL_SENSOR_FRAME = 'wheel_laser'
 ABSENT_FRAME = 'absent_odom'
 ODOM_IN_MAP = (-2.0, 1.0, 0.7)
 PUSH = (0.10, -0.08, 0.12)
+DELAYS = (-0.05, 0.05, 0.20)
+DELAY_WITHOUT_WHEELS = 1.0
+TURNED_ON_ROBOT = (0.40, -0.30, 2.5)
+TURNED_FRAME = 'turned_laser'
+TURNED_UPSIDE_DOWN_FRAME = 'turned_upside_down_laser'
+MAP_SCAN_BOUND = 0.01
 TIMEOUT = 1.0
 ANSWER_BOUND = 0.5 * TIMEOUT
 
@@ -237,6 +242,11 @@ def laser_on_the_robot(seconds):
     return compose(driven(TRUE_ROBOT_POSE, seconds), SENSOR_ON_ROBOT)
 
 
+def turned_laser_on_the_robot(seconds):
+    """Return the pose of the laser that is turned far on the robot."""
+    return compose(driven(TRUE_ROBOT_POSE, seconds), TURNED_ON_ROBOT)
+
+
 def scan_while_moving(laser_at, index, first_angle=-math.pi, turning=1,
                       time_increment=TIME_INCREMENT, rays=SCAN_SIZE):
     """
@@ -281,9 +291,14 @@ def mistimed(scan, factor):
 
 def on_the_wheels(scan):
     """Return a scan of the laser that the wheel odometry places."""
-    placed = copy.deepcopy(scan)
-    placed.header.frame_id = WHEEL_SENSOR_FRAME
-    return placed
+    return from_frame(scan, WHEEL_SENSOR_FRAME)
+
+
+def from_frame(scan, frame_id):
+    """Return a scan that names another frame."""
+    renamed = copy.deepcopy(scan)
+    renamed.header.frame_id = frame_id
+    return renamed
 
 
 def from_upside_down(scan):
@@ -608,9 +623,13 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
 
         harness = cls.harnesses[AMELIORATION_NODE]
         transform_publisher = harness.create_publisher(TFMessage, '/tf', 10)
-        harness.publish_sensor_placement(
-            mountings=((SENSOR_FRAME, 0.0),
-                       (UPSIDE_DOWN_SENSOR_FRAME, UPSIDE_DOWN)))
+        harness.static_transform_publisher.publish(TFMessage(transforms=[
+            planar_transform(ROBOT_FRAME, frame_id, placement, roll)
+            for frame_id, placement, roll in (
+                (SENSOR_FRAME, SENSOR_ON_ROBOT, 0.0),
+                (UPSIDE_DOWN_SENSOR_FRAME, SENSOR_ON_ROBOT, UPSIDE_DOWN),
+                (TURNED_FRAME, TURNED_ON_ROBOT, 0.0),
+                (TURNED_UPSIDE_DOWN_FRAME, TURNED_ON_ROBOT, UPSIDE_DOWN))]))
         harness.publish_map(stamp_of(0))
         harness.spin(1.0)
         transform_publisher.publish(TFMessage(transforms=[
@@ -619,7 +638,7 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
                 relative(ODOM_IN_MAP,
                          driven(TRUE_ROBOT_POSE, index * SCAN_PERIOD)),
                 stamp=stamp_of(index))
-            for index in (0, 1)]))
+            for index in range(-1, 3)]))
         harness.spin(0.5)
 
         cls.upright = scan_while_moving(laser_on_the_robot, 0)
@@ -632,12 +651,15 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
             harness.destroy_node()
         super().tearDownClass()
 
-    def correct(self, node_name, scan):
+    def correct(self, node_name, scan, delay=0.0, moves=True):
         """
-        Give a node a scan and an estimate that is off, both of one stamp.
+        Give a node a scan, and an estimate that is off by PUSH at its stamp.
 
-        Return the pose that the node publishes, and how long it took.
+        The stamp of the estimate comes after that of the scan by the delay,
+        and the robot moves meanwhile unless told otherwise. Return the pose
+        that the node publishes, and how long it took.
         """
+        moved = driven(TRUE_ROBOT_POSE, delay if moves else 0.0)
         harness = self.harnesses[node_name]
         harness.call('start')
         harness.clear()
@@ -645,7 +667,9 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
         harness.spin(0.5)
 
         sent = time.monotonic()
-        harness.publish_estimate(stamp_of(0), displaced(PUSH))
+        harness.publish_estimate(
+            stamp_of(delay / SCAN_PERIOD),
+            tuple(map(sum, zip(moved, PUSH))))
         harness.spin_until(lambda: harness.corrected, 3.0 * TIMEOUT)
         waited = time.monotonic() - sent
 
@@ -718,6 +742,67 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
         self.assertEqual(
             self.correct(AMELIORATION_NODE, untimed)[0],
             self.correct(UNCORRECTED_AMELIORATION_NODE, self.upright)[0])
+
+    def test_6_the_corrected_pose_is_that_at_the_stamp_of_the_estimate(self):
+        """
+        Put the robot where it was at the stamp of its estimate.
+
+        The last delay takes the robot further than xy_bound allows, together
+        with the error of the estimate. The turned lasers tell the frame of
+        the laser from that of the robot. The largest errors are 2.3 and 0.7.
+        """
+        at_rest = scan_while_moving(laser_on_the_robot, 0, time_increment=0.0)
+        turned = from_frame(
+            scan_while_moving(turned_laser_on_the_robot, 0), TURNED_FRAME)
+        turned_upside_down = from_frame(from_upside_down(scan_while_moving(
+            turned_laser_on_the_robot, 0, first_angle=math.pi, turning=-1)),
+            TURNED_UPSIDE_DOWN_FRAME)
+        for scan, label in ((self.upright, 'a moving laser'),
+                            (self.upside_down, 'one mounted upside down'),
+                            (turned, 'one turned on the robot'),
+                            (turned_upside_down, 'one turned upside down'),
+                            (at_rest, 'one that takes all rays at once')):
+            for delay in DELAYS:
+                with self.subTest(scan=label, delay=delay):
+                    corrected, _ = self.correct(AMELIORATION_NODE, scan, delay)
+                    self.assert_right(
+                        error_of(corrected, driven(TRUE_ROBOT_POSE, delay)),
+                        'with the scan of %s and an estimate %.2f s after it'
+                        % (label, delay))
+
+    def test_7_the_map_scan_is_that_of_the_corrected_pose(self):
+        """Cast the map from where the robot was at the stamp of the cast."""
+        delay = DELAYS[-1]
+        corrected, _ = self.correct(AMELIORATION_NODE, self.upright, delay)
+        harness = self.harnesses[AMELIORATION_NODE]
+        harness.spin_until(lambda: harness.map_scans, TIMEOUT)
+
+        map_scan, = harness.map_scans
+        self.assertEqual(
+            (map_scan.header.stamp.sec, map_scan.header.stamp.nanosec),
+            stamp_of(delay / SCAN_PERIOD))
+        seen = room_scan(*compose(corrected, SENSOR_ON_ROBOT))
+        self.assertLess(
+            max(abs(cast - true) for cast, true in zip(map_scan.ranges, seen)),
+            MAP_SCAN_BOUND)
+
+    def test_8_without_wheels_at_the_estimate_the_pose_stays_at_the_scan(
+            self, proc_output, chord_localisation_amelioration):
+        """
+        Publish the pose at the stamp of the scan, and say so.
+
+        The tree places the wheels at the scan and not at the estimate. The
+        estimate gives the place at the scan, so that the match can reach it.
+        """
+        corrected, _ = self.correct(AMELIORATION_NODE, self.upright,
+                                    DELAY_WITHOUT_WHEELS, moves=False)
+
+        self.assert_right(error_of(corrected, TRUE_ROBOT_POSE),
+                          'without the wheels at the stamp of the estimate')
+        proc_output.assertWaitFor(
+            'the corrected pose is the one at the stamp of the scan',
+            process=chord_localisation_amelioration, timeout=10,
+            stream='stderr')
 
 
 @launch_testing.post_shutdown_test()

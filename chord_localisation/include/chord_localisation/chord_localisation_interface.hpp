@@ -148,6 +148,24 @@ class Interface : public rclcpp::Node
   std::optional<Estimate> match(const std::vector<double>& scan,
     const Reference& reference, const Pose& initial);
 
+  /**
+   * @brief Returns the motion of the sensor between two times by the wheel
+   * odometry, in the frame of the sensor at the first one and in the plane that
+   * it sees.
+   *
+   * It returns nothing, after a warning with the consequence, when the
+   * transform tree cannot place the sensor at both times.
+   */
+  std::optional<Pose> motionOfSensor(const std::string& sensor_frame_id,
+    const tf2::TimePoint& from, const tf2::TimePoint& to,
+    const std::string& consequence);
+
+  /** @brief Returns the motion of the sensor from the stamp of a scan to that
+   * of an estimate, as `motionOfSensor` does. Without wheel odometry it warns
+   * and returns no motion. When the stamps are equal it looks nothing up. */
+  Pose motionToEstimate(const sensor_msgs::msg::LaserScan& scan,
+    const rclcpp::Time& stamp);
+
   void publishCorrectedPose(
     const geometry_msgs::msg::PoseWithCovarianceStamped& estimate,
     const Pose& corrected_base,
@@ -255,8 +273,8 @@ class Interface : public rclcpp::Node
    *
    * @param[in] sensor_frame_id The frame that the scan names.
    * @param[in] time            The time to look up.
-   * @param[in] consequence     What becomes of the scan without that pose, for
-   * the warning.
+   * @param[in] consequence     What the node does without that pose, for the
+   * warning.
    */
   std::optional<Pose> sensorInWheelOdometry(
     const std::string& sensor_frame_id, const tf2::TimePoint& time,
@@ -352,7 +370,8 @@ class Interface : public rclcpp::Node
   std::size_t size_scan_{};
 
   /** @brief Whether a scan is corrected for the motion of the sensor during its
-   * turn. */
+   * turn, and a corrected pose is carried from the stamp of the scan to that of
+   * the estimate. */
   bool corrects_sweep_{};
 
   std::unique_ptr<Odometry> odometry_;

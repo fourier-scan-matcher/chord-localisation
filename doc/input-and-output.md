@@ -21,7 +21,7 @@ What the node does with a scan depends on its `time_increment`:
 
 With `corrects_sweep` off, the node does not read the field and matches each scan as it came.
 
-The correction also decides at which time a pose holds. With it, the pose is the one at the stamp of the scan. Without it, the pose is about the one in the middle of the scan. In amelioration mode, the message with the corrected pose still carries the stamp of the estimate.
+The correction also decides at which time a pose holds. With it, the pose is the one at the stamp of the scan. Without it, the pose is about the one in the middle of the scan. In amelioration mode with the correction on, the node then carries the pose on to the stamp of the estimate, see [The motion of the sensor](#the-motion-of-the-sensor).
 
 ## Odometry mode
 
@@ -69,11 +69,13 @@ An estimate arrives, and the node reports where the robot was. The matcher casts
 
 **The sensor may see less than a whole turn.** The scan has to be centred on the heading of the sensor, to within one ray. It may not span more than a whole turn, except that the first ray may be repeated at the end.
 
-### The motion of the sensor during a scan
+### The motion of the sensor
 
 With `corrects_sweep` on, the node reads the wheel odometry from the transform tree. This input is optional. The node looks up where the frame of the scan lies in `odom_frame_id`, which is `odom` by default. It does this for the time of the first ray and for the time of the last ray. The two places give the velocity of the sensor, and the node uses this velocity for the whole scan. Only the motion between the two places counts, so it does not matter where the wheel odometry began.
 
-When the tree cannot give both places, the node matches the scan as it came, and warns at most every ten seconds. While the tree holds no route between the two frames, the node does not wait. Otherwise each lookup waits for at most `tf_lookup_timeout`, for example when the wheel odometry arrives later than the scan.
+The estimate can have another stamp than the scan. The node then also looks up the place of the sensor at the stamp of the estimate. It takes the motion between the two stamps off the estimate before the match, and adds it to the pose after the match. The corrected pose is then the one at the stamp of its message. When the two stamps are equal, the node does not look this up. The wheel odometry may not jump between the two stamps, because the jump goes into the pose, often without a warning. With a jump of 0.15 m the corrected pose of a robot that stood still was 0.149 m off (measured).
+
+When the tree cannot give the places at the first and at the last ray, the node matches the scan as it came. The corrected pose is then about the one in the middle of the scan. When the tree cannot give the place at the stamp of the estimate, the corrected pose is the one at the stamp of the scan. In both cases the node warns at most every ten seconds. While the tree holds no route between the two frames, the node does not wait. Otherwise each lookup waits for at most `tf_lookup_timeout`, for example when the wheel odometry arrives later than the scan.
 
 ### The map and the transform tree
 
@@ -83,7 +85,7 @@ The node also listens to the transform tree.
 
 ### What the messages of a correction hold
 
-The messages on `pose_estimate_topic` and `map_scan_topic` both carry the timestamp of the estimate. In the scan on `map_scan_topic`, a cell of which nothing is known stops a ray as a wall does, and a ray that meets nothing within `range_max` gets that range. This scan lies over the scan of the sensor ray for ray when a whole turn is a whole number of the angles between two rays. Otherwise a ray of it points up to half such an angle beside the ray of the sensor. The node casts the scan on `map_scan_topic` from one pose, and a sensor that moves takes its rays from many. The two scans can therefore differ by the motion during the scan, even when the corrected pose is right.
+The messages on `pose_estimate_topic` and `map_scan_topic` both carry the timestamp of the estimate, and both hold at that time. The section [The motion of the sensor](#the-motion-of-the-sensor) says what this takes. In the scan on `map_scan_topic`, a cell of which nothing is known stops a ray as a wall does, and a ray that meets nothing within `range_max` gets that range. This scan lies over the scan of the sensor ray for ray when a whole turn is a whole number of the angles between two rays. Otherwise a ray of it points up to half such an angle beside the ray of the sensor. The node casts the scan on `map_scan_topic` from one pose, and a sensor that moves takes its rays from many. It casts it from where the sensor is at the stamp of the estimate, which can differ from the stamp of the scan. The ranges of the two scans can therefore differ by the motion during the scan and by the motion between the two stamps, even when the corrected pose is right.
 
 ### `correct_once`
 

@@ -685,7 +685,9 @@ void Interface::correctOnce(
  * @details The match gives the pose of the laid-out scan, which is turned
  * against the sensor. The way from the estimate of the robot to the start of
  * the match, and from its result back to the robot, leads over the pose of the
- * sensor.
+ * sensor. The scan and the estimate can have different stamps, so the pose of
+ * the sensor goes back to the stamp of the scan before the match, and forward
+ * to that of the estimate after it.
  *
  * For a sensor mounted upside down, the angles of its rays and its velocity are
  * taken as seen from above. The layout reads each ray by its angle, so the scan
@@ -754,6 +756,11 @@ Interface::Correction Interface::correctFrom(
     return refused("the estimate is stamped before zero, which a ROS time "
       "cannot hold");
   }
+  if (scan->header.stamp.sec < 0)
+  {
+    return refused("the scan is stamped before zero, which a ROS time cannot "
+      "hold");
+  }
 
   const rclcpp::Time stamp(estimate.header.stamp);
   geometry_msgs::msg::TransformStamped placement;
@@ -782,9 +789,14 @@ Interface::Correction Interface::correctFrom(
   const SensorScan sensor_scan =
     is_upside_down ? seenFromAbove(as_sent) : as_sent;
   std::optional<Pose> velocity = velocityDuring(*scan, time_increment_s);
-  if (velocity && is_upside_down)
+  const bool holds_at_stamp = corrects_sweep_ &&
+    (velocity || sweepOf(*scan, time_increment_s) == 0.0);
+  Pose motion =
+    holds_at_stamp ? motionToEstimate(*scan, stamp) : Pose{0.0, 0.0, 0.0};
+  if (is_upside_down)
   {
-    velocity = mirrored(*velocity);
+    motion = mirrored(motion);
+    velocity = velocity ? std::optional(mirrored(*velocity)) : std::nullopt;
   }
   const Pose estimated_base{position.x, position.y, *estimate_yaw};
 
@@ -799,12 +811,14 @@ Interface::Correction Interface::correctFrom(
   const TimedScan timed_scan =
     layOutWithTimes(sensor_scan, time_increment_s, ray_count);
   const WholeTurnScan& laid_out = timed_scan.laid_out;
-  const Pose scan_on_robot = compose(sensor_on_robot, poseOnSensor(laid_out));
-  const Pose initial = compose(estimated_base, scan_on_robot);
+  const Pose scan_on_sensor = poseOnSensor(laid_out);
+  const Pose estimated_sensor = compose(
+    compose(estimated_base, sensor_on_robot), inverseOf(motion));
+  const Pose initial = compose(estimated_sensor, scan_on_sensor);
   if (!isInside(initial, *map))
   {
     return refused("the estimate places the sensor outside the free space of "
-      "the map");
+      "the map, at the stamp of the scan");
   }
 
   const Clock::time_point match_start = Clock::now();
@@ -833,15 +847,17 @@ Interface::Correction Interface::correctFrom(
     boundRemarkOf(initial, matched->pose, estimate_settings_);
   warnOfBound(bound_remark);
 
+  const Pose sensor_at_scan =
+    compose(matched->pose, inverseOf(scan_on_sensor));
+  const Pose corrected_sensor = compose(sensor_at_scan, motion);
   const Pose corrected_base =
-    compose(matched->pose, inverseOf(scan_on_robot));
-  const Pose corrected_sensor = compose(corrected_base, sensor_on_robot);
+    compose(corrected_sensor, inverseOf(sensor_on_robot));
 
   std::optional<Eigen::Matrix3d> covariance;
   if (publishes_match_covariance_)
   {
     covariance = matched->covariance ?
-      carriedCovariance(*matched->covariance, corrected_sensor,
+      carriedCovariance(*matched->covariance, sensor_at_scan,
         corrected_base) :
       covarianceOfBounds(estimate_settings_);
   }
@@ -909,7 +925,8 @@ void Interface::declareParameters()
     "turn at the angle between the rays of the scan.");
   declare("corrects_sweep", true,
     "Corrects a scan for the motion of the sensor during its turn, from the "
-    "time_increment of the scan.");
+    "time_increment of the scan. In amelioration mode it also carries the "
+    "corrected pose from the stamp of the scan to that of the estimate.");
   declare("xy_bound", estimate.bound_xy_m,
     "The bound of the estimate around its start along x and y, in metres.");
   declare("t_bound", estimate.bound_heading_rad,
@@ -1097,6 +1114,37 @@ std::optional<Estimate> Interface::match(const std::vector<double>& scan,
   return estimatorFor(scan.size()).match(scan, reference, initial,
     range_difference_m_, uniformRestarts(initial, reference,
       estimate_settings_, restart_engine_));
+}
+
+std::optional<Pose> Interface::motionOfSensor(
+  const std::string& sensor_frame_id, const tf2::TimePoint& from,
+  const tf2::TimePoint& to, const std::string& consequence)
+{
+  const std::optional<Pose> before =
+    sensorInWheelOdometry(sensor_frame_id, from, consequence);
+  if (!before)
+  {
+    return std::nullopt;
+  }
+  const std::optional<Pose> after =
+    sensorInWheelOdometry(sensor_frame_id, to, consequence);
+  return after ? std::optional(between(*before, *after)) : std::nullopt;
+}
+
+/** @details The motion goes backwards when the estimate is older than the
+ * scan. */
+Pose Interface::motionToEstimate(const sensor_msgs::msg::LaserScan& scan,
+  const rclcpp::Time& stamp)
+{
+  const Pose no_motion{0.0, 0.0, 0.0};
+  if (rclcpp::Time(scan.header.stamp) == stamp)
+  {
+    return no_motion;
+  }
+  return motionOfSensor(scan.header.frame_id,
+    tf2_ros::fromMsg(scan.header.stamp), tf2_ros::fromRclcpp(stamp),
+    "the corrected pose is the one at the stamp of the scan")
+    .value_or(no_motion);
 }
 
 void Interface::publishCorrectedPose(
@@ -1894,22 +1942,11 @@ std::optional<Pose> Interface::velocityDuring(
     return std::nullopt;
   }
 
-  const std::string consequence = "this scan is matched as it came";
   const tf2::TimePoint first_ray = tf2_ros::fromMsg(scan.header.stamp);
-  const std::optional<Pose> at_first_ray =
-    sensorInWheelOdometry(scan.header.frame_id, first_ray, consequence);
-  if (!at_first_ray)
-  {
-    return std::nullopt;
-  }
-  const std::optional<Pose> at_last_ray =
-    sensorInWheelOdometry(scan.header.frame_id,
-      first_ray + tf2::durationFromSec(sweep_s), consequence);
-  if (!at_last_ray)
-  {
-    return std::nullopt;
-  }
-  return velocityOf(between(*at_first_ray, *at_last_ray), sweep_s);
+  const std::optional<Pose> motion = motionOfSensor(scan.header.frame_id,
+    first_ray, first_ray + tf2::durationFromSec(sweep_s),
+    "this scan is matched as it came");
+  return motion ? std::optional(velocityOf(*motion, sweep_s)) : std::nullopt;
 }
 
 void Interface::warnOfBound(const std::string& remark)

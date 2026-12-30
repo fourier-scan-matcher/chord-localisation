@@ -110,7 +110,7 @@ def shipped_parameters(file_name):
 
 def stamp_of(index):
     """Return the stamp of the scan with this index, SCAN_PERIOD apart."""
-    nanoseconds = index * round(SCAN_PERIOD * 1e9)
+    nanoseconds = round(index * SCAN_PERIOD * 1e9)
     return (FIRST_STAMP[0] + nanoseconds // 1000000000,
             nanoseconds % 1000000000)
 

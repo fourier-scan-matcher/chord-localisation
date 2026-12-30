@@ -58,9 +58,9 @@ When a match takes longer than the time between its inputs, the node says so, at
 
 ## `corrects_sweep`
 
-A scanner takes its rays one after the other. When the sensor moves, each ray starts from another place, and the scan comes out bent. With `corrects_sweep` on, the node takes that motion out of the scan before the match. The published pose is then the one at the stamp of the scan. With the setting off, it is about the one in the middle of the scan. The setting is on by default in both modes. [How CHORD works](chord.md#a-scanner-that-moves-during-a-scan) explains the method.
+A scanner takes its rays one after the other. When the sensor moves, each ray starts from another place, and the scan comes out bent. With `corrects_sweep` on, the node takes that motion out of the scan before the match. The published pose is then the one at the stamp of the scan in odometry mode, and the one at the stamp of the estimate in amelioration mode. With the setting off, it is about the one in the middle of the scan. The setting is on by default in both modes. [How CHORD works](chord.md#a-scanner-that-moves-during-a-scan) explains the method.
 
-Each mode has its own source for the motion during a scan. Odometry mode takes the motion between its last two poses. Amelioration mode reads the wheel odometry from the transform tree, see [The motion of the sensor during a scan](input-and-output.md#the-motion-of-the-sensor-during-a-scan). When a mode does not know the motion, it matches the scan as it came.
+Each mode has its own source for the motion during a scan. Odometry mode takes the motion between its last two poses. Amelioration mode reads the wheel odometry from the transform tree, see [The motion of the sensor](input-and-output.md#the-motion-of-the-sensor). When a mode does not know the motion, it matches the scan as it came.
 
 The correction needs the right times in each scan. The stamp has to be the time of the first ray, and `time_increment` the time from one ray to the next, in seconds. [The times in the scans of a driver](troubleshooting.md#the-times-in-the-scans-of-a-driver) shows how to check both.
 
@@ -82,19 +82,24 @@ A driver may stamp a scan at its last ray. The pose is then late by one turn of 
 
 A scanner or a simulator may take all rays at once and still fill in `time_increment`. The node then takes out a motion that is not in the scan. On the drive of the table the largest error in odometry mode was 0.051 m with the setting on and 0.004 m with it off (measured). Set it to `false` for such scans, in both modes.
 
-In amelioration mode, the corrected pose is the one at the stamp of the scan, and its message carries the stamp of the estimate. The two stamps are the same when the estimate was made from that scan. An estimate from another source, such as a filter that publishes at its own rate, can come later than the scan. The next table gives the mean position error over six poses at the stamp of the message, at 1 m/s, 0.5 rad/s and 10 scans per second (measured).
+In amelioration mode, a match with the setting on gives the pose at the stamp of the scan, and the corrected pose goes out with the stamp of the estimate. The two stamps are the same when the estimate was made from that scan. An estimate from another source, such as a filter that publishes at its own rate, can have another stamp than the scan. The node then adds the motion of the wheel odometry between the two stamps to the pose. It also takes the same motion off the estimate before the match, so that `xy_bound` and `t_bound` lie around the place of the sensor at the scan. A jump of the wheel odometry between the two stamps goes into the pose, so the wheel odometry may not jump. With the setting off the node does neither. The match then gives the pose at about the middle of the scan, and only `time_increment` could say when that is. With the setting off the node does not read this field, because the setting is there for drivers that write it wrongly.
+
+The next table gives the mean position error over six poses at the stamp of the message, at 1 m/s, 0.5 rad/s and 10 scans per second (measured).
 
 | The estimate comes after the scan by | Off | On |
 | --- | --- | --- |
-| 0.00 s | 0.041 m | 0.002 m |
-| 0.02 s | 0.024 m | 0.020 m |
-| 0.03 s | 0.017 m | 0.030 m |
-| 0.05 s | 0.019 m | 0.050 m |
-| 0.10 s | 0.064 m | 0.100 m |
-| 0.15 s | 0.113 m | 0.150 m |
-| 0.20 s | 0.161 m | 0.181 m |
+| -0.05 s | 0.091 m | 0.002 m |
+| 0.00 s | 0.042 m | 0.001 m |
+| 0.02 s | 0.024 m | 0.001 m |
+| 0.03 s | 0.016 m | 0.002 m |
+| 0.05 s | 0.018 m | 0.002 m |
+| 0.10 s | 0.064 m | 0.002 m |
+| 0.15 s | 0.113 m | 0.002 m |
+| 0.20 s | 0.149 m | 0.001 m |
 
-Set `corrects_sweep` to `false` when your estimates come a quarter of a turn of the scanner or more after the scans. In the table, a quarter of a turn is 0.025 s. With an estimate 0.02 s after the scan the error is smaller with the setting on. With one 0.03 s after the scan it is smaller with the setting off.
+The node takes the pose to hold at the stamp of the scan in two cases. In the first one it took the motion out of the scan. In the second one `time_increment` is 0, which says that all rays were taken at the stamp. Some drivers leave `time_increment` at 0 although their scanner turns. The pose then holds about in the middle of the turn, and the node carries it from the wrong time. With an estimate 0.05 s after such a scan the pose was 0.041 m off with the setting on and 0.019 m with it off (measured). With an estimate 0.10 s after it, the pose was 0.041 m off with the setting on and 0.063 m with it off (measured). The remedy is to fill in `time_increment` in the driver.
+
+Without the wheel odometry the node cannot carry the pose. It then warns, and the corrected pose is the one at the time of the scan, see [A correction without the wheel odometry](troubleshooting.md#a-correction-without-the-wheel-odometry).
 
 In odometry mode the node checks the size of `time_increment`. When the rays of a scan take more than twice the time since the scan before it, `time_increment` is wrong or the stamps are uneven. The node then warns with both times and matches the scan as it came. This finds a value in milliseconds or microseconds, and the poses are then those with the setting off. Without the check, a value 2.5 times as large as the right one put the pose up to 1.6 m off, and one in milliseconds up to 3.9 m (measured). The check allows twice the time because the stamps of some drivers jitter. On one truck a scan with the right times took up to 1.59 times the time between two stamps (measured).
 
@@ -120,7 +125,7 @@ The start of a match decides whether the match can succeed, because the result n
 
 ## `covariance_source`
 
-With `covariance_source: match`, the covariance is that of the pose of the robot in x, y and yaw. It says how far the noise of the ranges moves the pose. It takes the map as right, so it does not cover the errors of the map. When a match has no covariance, the squares of `xy_bound` and `t_bound` stand on the diagonal, as in odometry mode.
+With `covariance_source: match`, the covariance is that of the pose of the robot in x, y and yaw. It says how far the noise of the ranges moves the pose. It takes the map as right, so it does not cover the errors of the map. In amelioration mode it also takes the motion of the wheels between the stamp of the scan and that of the estimate as right. When a match has no covariance, the squares of `xy_bound` and `t_bound` stand on the diagonal, as in odometry mode.
 
 ## Walls and unknown cells of the map
 

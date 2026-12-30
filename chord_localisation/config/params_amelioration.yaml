@@ -115,9 +115,9 @@
 
     # How long the node waits, in seconds, for the transform tree to say where
     # the sensor sits on the robot. After that time the node gives up on this
-    # one correction. The next estimate gets a fresh try. The two lookups of
-    # corrects_sweep below wait no longer than this each, and without their
-    # answer the node still corrects the estimate.
+    # one correction. The next estimate gets a fresh try. Each lookup of
+    # corrects_sweep below waits no longer than this, and without its answer
+    # the node still corrects the estimate.
     tf_lookup_timeout: 0.1
 
     # --------------------------------------------------------------------------
@@ -186,17 +186,20 @@
     # example, a sensor that drives at 1 m/s and scans 10 times a second is
     # 0.1 m further on at the last ray than at the first one.
     #
-    # On, the node takes that motion out of the scan, and the pose that it
-    # publishes is the one at the stamp of the scan. Off, or for a scan whose
-    # time_increment is 0, the node matches the scan as it came. The pose is
-    # then roughly the one in the middle of the scan.
+    # On, the node takes that motion out of the scan, and the match gives the
+    # pose at the stamp of the scan. Off, the node matches the scan as it came.
+    # The pose is then roughly the one in the middle of the scan.
     #
-    # The message with that pose carries the stamp of the estimate. The two
-    # stamps are the same when the estimate was made from that scan. When the
-    # estimate comes a quarter of a turn of the scanner or more after the scan,
-    # set this to false. At 1 m/s and 10 scans a second, with an estimate
-    # 0.05 s after the scan, the pose was 0.050 m off at its stamp with this
-    # on, and 0.019 m with it off.
+    # The message with the pose carries the stamp of the estimate, which can
+    # differ from that of the scan. On, the node also adds the motion between
+    # the two stamps to the pose, so that the pose is the one at the stamp of
+    # its message. Off, it does not. At 1 m/s and 10 scans a second, with an
+    # estimate 0.05 s after the scan, the pose was 0.002 m off at its stamp
+    # with this on, and 0.018 m with it off.
+    #
+    # A scan whose time_increment is 0 is matched as it came, and its rays
+    # count as taken at its stamp. When your scanner turns, let the driver fill
+    # in the time_increment.
     #
     # The node reads the times of the rays from the scan itself. As the
     # LaserScan message asks, the stamp has to be the time of the first ray, and
@@ -212,11 +215,12 @@
     # a scanner or a simulator that takes all rays at once and still fills in
     # the time_increment.
     #
-    # The motion during a scan comes from the wheel odometry. The node looks up
-    # in the transform tree where the sensor is in odom_frame_id at the first
-    # and at the last ray. When the tree cannot say, the node matches the scan
-    # as it came, and warns at most once every 10 s. It does not wait at all
-    # while the tree holds no route between the two frames at its newest time.
+    # Both motions come from the wheel odometry. The node looks up in the
+    # transform tree where the sensor is in odom_frame_id at the first ray, at
+    # the last ray and at the stamp of the estimate. When the tree cannot say,
+    # the node leaves that motion out, and warns at most once every 10 s. It
+    # does not wait at all while the tree holds no route between the two frames
+    # at its newest time.
     corrects_sweep: true
 
     # How far a match may move the pose away from the pose that it starts at,

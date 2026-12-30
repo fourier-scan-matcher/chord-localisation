@@ -155,7 +155,7 @@ An estimate arrives, and the node reports where the robot was. An estimate trigg
 
 **A transform is required.** The node looks up `robot_frame_id`, which is `base_footprint` by default, against the frame that the scan names. Without that transform in the tree, every correction is refused.
 
-The wheel odometry in the transform tree is optional. With it, the node corrects the scan for the motion of the sensor during the scan, see [The motion of the sensor during a scan](doc/input-and-output.md#the-motion-of-the-sensor-during-a-scan).
+The wheel odometry in the transform tree is optional. With it, the node corrects the scan for the motion of the sensor during the scan, and carries the corrected pose from the stamp of the scan to that of the estimate, see [The motion of the sensor](doc/input-and-output.md#the-motion-of-the-sensor).
 
 | Direction | Topic | Type | What |
 | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ The node reads its settings once, at its start, and they are read-only after tha
 | `global_frame_id` | The frame of the published poses. In amelioration mode it is also the frame of the map. | `map` |
 | `base_frame_id` | The child of the transform that odometry mode publishes in `lo_frame_id`. By default it is a frame of the node's own and not that of the sensor, see [The transform of odometry mode](doc/input-and-output.md#the-transform-of-odometry-mode). Amelioration mode does not use this setting. | `<node name>/sensor` |
 | `size_scan` | The number of rays that the matcher works with, counted around a full circle. With 0 the node keeps the sensor's own spacing, so a sensor with a ray every 0.25 degrees is matched at 1440 rays. A lower number makes a match faster and coarser. | 0 |
-| `corrects_sweep` | Corrects each scan for the motion of the sensor while the scanner took it. The published pose is then the one at the stamp of the scan. The driver has to give the right stamp and the right `time_increment` for this. [`corrects_sweep`](doc/parameters.md#corrects_sweep) says what wrong ones do and when to switch the correction off. | `true` |
+| `corrects_sweep` | Corrects each scan for the motion of the sensor while the scanner took it. The published pose is then the one at the stamp of the scan in odometry mode, and at the stamp of the estimate in amelioration mode. The driver has to give the right stamp and the right `time_increment` for this. [`corrects_sweep`](doc/parameters.md#corrects_sweep) says what wrong ones do and when to switch the correction off. | `true` |
 | `xy_bound` | How far a match may move the pose away from the pose that it starts at, along x and along y, in metres. With 0.2, a match that starts at x = 1.0 m ends at an x from 0.8 to 1.2 m. | 0.2 |
 | `t_bound` | How far a match may turn the pose away from the heading that it starts at, in radians. 0.786 is about 45 degrees. | 0.786 |
 | `range_noise` | The noise of one range of the sensor, in metres, as a standard deviation. It is optional, and 0.0 means that it is not given. A value above 0.0 switches on a check of every result, the acceptance test, see [`range_noise`](doc/parameters.md#range_noise). | 0.0 |

@@ -31,10 +31,10 @@ Every refusal is a sentence. `correct_once` returns it as its message. For an es
 - The scan spans more than a whole turn, or is not centred on the heading of the sensor.
 - The estimate names a frame other than `global_frame_id`.
 - The position of the estimate is not finite, or its orientation carries no heading.
-- The estimate is stamped before zero.
+- The scan or the estimate is stamped before zero.
 - The place of the sensor on the robot cannot be read from the transform tree within `tf_lookup_timeout`, or carries no heading.
 - The node was stopped before the match began.
-- The estimate places the sensor outside the free space of the map. That is a position outside the map, on a cell of which nothing is known, beyond a wall, or in a free area that no wall borders.
+- The estimate places the sensor outside the free space of the map, at the stamp of the scan. The node moves the place of the estimate back to that stamp by the wheel odometry, so a jump of the wheel odometry between the two stamps can cause this too. Outside the free space is a position outside the map, on a cell of which nothing is known, beyond a wall, or in a free area that no wall borders.
 - No ray has both a range in the scan and a known wall in the map.
 
 The node does not refuse a correction because the match is poor. Two kinds of doubtful result are published with a warning. One is a result that lies on the bounds around the estimate. This warning comes at most every ten seconds. The other is a result that fails the acceptance test of `range_noise` after all restarts. This warning comes for every such result. The message of `correct_once` names both too, for example `corrected, but the published pose lies on the bound around the start of its match (xy_bound), so the match was cut there and the pose may be wrong`. The section [The bounds of the estimate](#the-bounds-of-the-estimate) says how far you can rely on the warning about the bounds.
@@ -47,7 +47,7 @@ The node corrects each scan for the motion of the sensor, and uses the times tha
 | --- | --- |
 | The pose lies behind the sensor while it drives, by the way that the sensor goes in one turn of the scanner. | It stamps the last ray. |
 | The same, by the way that the sensor goes in half a turn of the scanner. | It stamps the middle of the turn. |
-| In amelioration mode the corrected pose lies behind the robot while it drives, by the way that the robot goes between the stamp of the scan and the stamp of the estimate. | It can be right. The estimates come later than the scans, and [`corrects_sweep`](parameters.md#corrects_sweep) says when to switch the correction off. |
+| In amelioration mode the corrected pose lies behind the robot while it drives, by the way that the robot goes between the stamp of the scan and the stamp of the estimate. | It can be right. The node carries the pose to the stamp of the estimate only with `corrects_sweep` on and with the wheel odometry, see [A correction without the wheel odometry](#a-correction-without-the-wheel-odometry). |
 | In odometry mode the node warns that the rays of a scan take too long, for example `This scan takes 99.722 s by its time_increment, but it came 0.100 s after the scan before it, so it is matched as it came`. The pose of each such scan is the one without the correction. | It writes `time_increment` in milliseconds or microseconds, or its stamps are uneven. When the first time of the warning is the one that your scanner needs for a scan, `time_increment` is right and the stamps are uneven. |
 | In amelioration mode the node warns that the sensor could not be placed in `odom_frame_id`, although the wheel odometry runs. Each correction takes longer by up to `tf_lookup_timeout`. | It writes `time_increment` in milliseconds or microseconds. |
 
@@ -93,12 +93,13 @@ In amelioration mode, the node reads the motion of the sensor from the wheel odo
 
 ```
 The sensor could not be placed in odom within 0.100 s, so this scan is matched as it came
+The sensor could not be placed in odom within 0.100 s, so the corrected pose is the one at the stamp of the scan
 ```
 
-The correction is still published. The motion during the scan then stays in the scan. At 1 m/s, 0.5 rad/s and 10 scans per second the pose was then 0.042 m off in the mean. With the wheel odometry it was 0.001 m (measured). The end of the warning gives the reason in the words of `tf2`. The time in the warning tells two cases apart:
+The correction is still published. The second warning comes when the estimate has another stamp than the scan. The pose then lags behind the robot by its way between the two stamps, which is 0.05 m for 0.05 s at 1 m/s (derived). After the first warning, the motion during the scan stays in the scan, and the node does not carry the pose either. When the estimate has the stamp of the scan, the pose was then 0.042 m off in the mean, at 1 m/s, 0.5 rad/s and 10 scans per second. With the wheel odometry it was 0.001 m (measured). The end of the warning gives the reason in the words of `tf2`. The time in the warning tells two cases apart:
 
 - With 0.000 s, the tree holds no route between `odom_frame_id` and the frame of the scan. Check the name in `odom_frame_id`, and check that the wheel odometry publishes its transform. If your robot has no wheel odometry, set `corrects_sweep` to `false`. The poses stay the same, and the warning stops.
-- With the value of `tf_lookup_timeout`, the tree has a route, but not for the time of the scan. The wheel odometry has stopped or arrives late, or `time_increment` is too large. Each correction then takes longer by up to that time.
+- With the value of `tf_lookup_timeout`, the tree has a route, but not for the time of the scan or of the estimate. The wheel odometry has stopped or arrives late, or `time_increment` is too large. Each correction then takes longer by up to that time.
 
 ## A path that goes wrong among trunks or posts
 
