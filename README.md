@@ -2,7 +2,7 @@
 
 ![One drive of a truck in both modes of the node](doc/figures/two_modes.png)
 
-*One drive of a truck through a hall, with a Pepperl+Fuchs R2000 UHD at 3600 rays per scan. On the left the node computes odometry from the scans alone, without a map. Over 83 m its pose stays within 8.5 cm of a reference. On the right the node corrects the pose that the localisation of the truck gives, against a map of the hall. Both results are measured, and [Experiments](doc/experiments.md) says how.*
+*One drive of a truck through a hall, with a Pepperl+Fuchs R2000 UHD at 3600 rays per scan. On the left the node computes odometry from the scans alone, without a map. Over 83 m its pose stays within 8.5 cm of a reference. On the right the node corrects the pose that the localisation of the truck gives, against a map of the hall. Both results are measured with release 1.0.0, and [Experiments](doc/experiments.md) says how.*
 
 `chord_localisation` is a ROS 2 package written in C++ that matches 2D lidar scans. It has one node with two modes, and both modes use the same matcher.
 
@@ -37,7 +37,7 @@ Table of contents
 * ROS 2 Lyrical
 * A compiler with C++20 support
 * FFTW3 and Eigen3. Both are declared in the package manifest, so `rosdep` installs them.
-* A 2D lidar. The sensor may have any field of view in both modes. In amelioration mode, a scan that covers less than a turn has to be centred on the heading of the sensor. [A sensor that does not see a whole turn](doc/odometry-limits.md#a-sensor-that-does-not-see-a-whole-turn) gives the detail.
+* A 2D lidar. The sensor may have any field of view in both modes. In amelioration mode, a scan that covers less than a turn has to be centred on the heading of the sensor. [Sensors that do not see a whole turn](doc/non-panoramic.md) says how well a narrower sensor works.
 
 Old versions of `tf2_ros` and Fast DDS can keep a node from ending as it should. Upgrade your ROS packages before you build. [A node that does not end](doc/troubleshooting.md#a-node-that-does-not-end) names the versions and gives the command.
 
@@ -133,7 +133,7 @@ The node matches each scan against the keyframe, which is a scan that it keeps, 
 
 | Direction | Topic | Type | What |
 | --- | --- | --- | --- |
-| in | `scan_topic` | `sensor_msgs/msg/LaserScan` | The scans are read here. The sensor may have any field of view. The narrower it is, the less a scan fixes the pose. The field of view is that of the rays in the message. When the sensor sees 250 degrees or less, a driver or filter has to cut hidden rays off, and not send them without a range. A sensor of 200 degrees was driven out of a hall and along the front of a building in simulation, with a range of 10 m. It lost 24 of 24 drives when it sent the hidden rays, and none when it did not. Release 1.0.0 is no better with hidden rays. For a sensor that sees more, see [Limits of odometry mode](doc/odometry-limits.md#a-sensor-that-does-not-see-a-whole-turn). |
+| in | `scan_topic` | `sensor_msgs/msg/LaserScan` | The scans are read here. The sensor may have any field of view. The narrower it is, the less a scan fixes the pose, see [Sensors that do not see a whole turn](doc/non-panoramic.md). The field of view is that of the rays in the message. When the sensor sees 250 degrees or less, a driver or filter has to cut hidden rays off, and not send them without a range, see [Hidden rays](doc/non-panoramic.md#hidden-rays). |
 | in | `initial_pose_topic` | `geometry_msgs/msg/PoseWithCovarianceStamped` | This topic is optional. It sets the accumulated pose to something other than the origin. The node reads one message from it when `set_initial_pose` is called, and listens to nothing there otherwise. |
 | out | `pose_estimate_topic` | `geometry_msgs/msg/PoseStamped` | The pose accumulated from every match so far, relative to `global_frame_id`. |
 | out | `path_estimate_topic` | `nav_msgs/msg/Path` | The whole estimated trajectory, relative to `global_frame_id`. |
@@ -267,7 +267,7 @@ These settings belong to the matching method, and both modes read them. You shou
 
 A refused correction publishes no pose. The reason is a sentence. `correct_once` returns it as its message. For an estimate that arrived on the topic, the node logs it as a warning, at most every ten seconds. [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose. It also says how far you can rely on the warning about the bounds.
 
-Odometry mode can lose its way without a warning. The shipped file was run on 216 simulated drives. At a range noise of 0.01, 0.03 and 0.10 m, 1, 9 and 16 of them ended more than 1 m from the truth (measured). [Limits of odometry mode](doc/odometry-limits.md) says when this happens and what each start of a match can and cannot do.
+Odometry mode can lose its way without a warning. The shipped file was run on 216 simulated drives of a sensor that sees a whole turn. At a range noise of 0.01, 0.03 and 0.10 m, 0, 9 and 16 of them ended more than 1 m from the truth (measured). [Limits of odometry mode](doc/odometry-limits.md) says when this happens and what each start of a match can and cannot do.
 
 ## Performance
 
@@ -291,7 +291,8 @@ There is no paper about CHORD. To cite this software, use [CITATION.cff](CITATIO
 * [Parameters in detail](doc/parameters.md) gives the reasons behind several settings and the measurements that support them, and lists the settings of the CHORD estimate.
 * [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose, and says what the warning about the bounds is worth.
 * [Limits of odometry mode](doc/odometry-limits.md) says when the odometry loses its way, with the simulated drives.
-* [Performance](doc/performance.md) compares CHORD with two earlier methods on simulated scans.
+* [Sensors that do not see a whole turn](doc/non-panoramic.md) says how well a narrower sensor works, what limits it and which settings matter.
+* [Performance](doc/performance.md) compares CHORD with two earlier methods on simulated scans, and gives the time of a scan on recordings of two trucks.
 * [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
 * [Licensing](doc/licensing.md) gives the licence of the sources, the obligations of a redistributed binary and the terms of the test data.
 * [Coming from fsm_localisation](doc/coming-from-fsm-localisation.md) lists what a user of `fsm_localisation` has to change.

@@ -6,7 +6,7 @@ This page describes how each mode works and what its messages, services and tran
 
 ### How the mode works
 
-The node matches each scan against the keyframe, which is a scan that it keeps together with the pose the scan was taken at. Each match gives the motion since the scan before, and the node adds these motions up to a pose. When a match lies far enough from the keyframe, its scan becomes the new keyframe. The first scan becomes the first keyframe and gets no pose. Not every scan can be the keyframe, see [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe).
+The node matches each scan against the keyframe, which is a scan that it keeps together with the pose the scan was taken at. Each match gives the motion since the scan before, and the node adds these motions up to a pose. When a match lies far enough from the keyframe, its scan becomes the new keyframe. The first scan becomes the first keyframe and gets no pose. Not every scan can be the keyframe, see [A scan that cannot become the keyframe](odometry-limits.md#a-scan-that-cannot-become-the-keyframe). The sensor may see less than a whole turn, see [Sensors that do not see a whole turn](non-panoramic.md).
 
 This mode gives the motion of the sensor and not that of the robot. It does not read how the sensor is mounted. For a sensor mounted upside down, y and the heading therefore have the opposite sign.
 

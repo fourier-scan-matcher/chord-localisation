@@ -41,7 +41,7 @@ No part of the search needs a figure for the noise. CHORD takes every limit that
 | Spread | The mean or the median size of the range differences at that pose. | m |
 | Counts and time | The virtual scans that were cast, the restarts, and the time spent on casts. | counts and s |
 
-A match can also end with no result. This happens when no ray counts from any start. It also happens when the initial estimate lies outside the reference, unless the reference is one earlier scan with a wide run of missing rays. A match may start anywhere around such a scan.
+A match can also end with no result. This happens when no ray counts from any start. It also happens when the initial estimate lies outside the reference, unless the reference is one earlier scan with a [wide run of missing rays](non-panoramic.md#the-words-of-this-page). A match may start anywhere around such a scan.
 
 ## How a match runs
 
@@ -180,6 +180,8 @@ Two kinds of edges in the ring are no walls:
 - A gap is an edge across a wide run of missing rays. The earlier scan saw nothing there, so a gap in the ring stops no ray.
 - A jump is an edge between a near wall and a far wall behind it. Neighbouring rays of the earlier scan met the two walls, and no wall stands between them. For example, 60 neighbouring rays meet a wall at 2 m and the other 300 meet a wall at 5 m. The ring then has two jumps, one at each end of the near wall (measured).
 
+The earlier scan saw each wall of the ring from one side. A ray that meets a wall from the other side does not count. When the earlier scan has a wide run of missing rays, a match therefore also works from outside the area that this scan saw. This matters for a scanner that does not see a whole turn, see [Sensors that do not see a whole turn](non-panoramic.md).
+
 A match that takes a jump for a wall is pulled to one side. When the scanner moves, some rays pass the end of the near wall and reach the far one. The same rays of the virtual scan stop at the jump. CHORD therefore finds the jumps when it makes the ring, from the earlier scan alone. A ray that stops at a jump does not count. Only the search for the heading takes the jumps for walls. With this treatment the mean position error in scan matching is 4.0 +- 0.9 % lower than with the jumps as walls. This holds at a range noise of 0.01 to 0.10 m (measured on 39860 matches, with two standard errors after the "+-"). The setting `jump_edges` switches the treatment off.
 
 ### Several earlier scans
@@ -209,7 +211,7 @@ The odometry also handles these cases:
 - A scan without a wall never becomes a keyframe. A wall needs two neighbouring rays that meet it. The first keyframe also needs a range on enough rays, or ranges on all sides of the sensor. When the sensor sees the whole turn, each later keyframe needs ranges on all sides too.
 - A match that moves faster than the limits is refused, when the caller sets such limits.
 
-The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. It was run on 216 simulated drives. At a range noise of 0.01, 0.03 and 0.10 m, 1, 9 and 16 of them ended more than 1 m off (measured). Every scan of these drives got a pose. Only 5 of the 26 lost drives had a result on a bound, which is the one sign that the node warns of (measured). The page [Limits of odometry mode](odometry-limits.md) lists the limits of each start, and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
+The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. This version was run with it on 216 simulated drives of a scanner that sees a whole turn. At a range noise of 0.01, 0.03 and 0.10 m, 0, 9 and 16 of them ended more than 1 m off (measured). Every scan after the first one got a pose in these drives. Only 5 of the 25 lost drives had a result on a bound, of which the node warns (measured). The page [Limits of odometry mode](odometry-limits.md) lists the limits of each start, and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
 
 ## How accurate it is
 
@@ -267,6 +269,7 @@ All of these scans are simulated. This page makes no statement about the accurac
 - It does not search a map. It only looks within the bounds around the initial estimate, so it does not find a robot that is lost.
 - It does not say that a result is wrong. The library returns a result on the bounds, or in a wrong place, like any other. The node warns of a result on the bounds. The acceptance test finds some of these results, and only when the caller gives the noise.
 - It does not spread the rays of a narrower scanner over a whole turn. The caller has to lay the rays out by their angles and mark the others as missing. The library has a function for this, `layOutScan`, and the node uses it.
+- It does not win back what a scanner does not see. With a narrower field of view the errors grow, and more matches end in a wrong place. [Sensors that do not see a whole turn](non-panoramic.md) gives the figures.
 - It does not work on scans without noise when the scanner moves along long parallel walls. More than half of the ranges then do not change at all. Their median difference is zero, so the limit is zero too, and each range that did change counts as wrong. In 400 such matches the pose stayed at the start each time. With a noise of 10 mm none of 4000 matches did so (measured in simulated rooms). Only a simulator gives such scans.
 - It does not always find the right pose in a very small room. A scan without noise was matched from 2511 starts within the bounds. In a room of 1 m by 1.1 m, 97 of them ended at a wrong pose. In the example room none did (measured).
 - It does not always keep the heading in a room that looks the same from many headings, such as a round one. The search for the heading keeps the initial heading there, but the stages after it can turn the pose. Take 2000 matches that start at the right heading, with a range noise of 0.03 m. In a room with 12 equal walls and with 360 rays, 55 % of them ended more than 2 degrees off. In a room with 8 equal walls and with 720 rays, none ended more than 2.5 degrees off (measured).

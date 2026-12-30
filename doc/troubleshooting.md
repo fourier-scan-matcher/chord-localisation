@@ -14,10 +14,13 @@ A scan gets no pose, and nothing is published for it, in these cases:
 - Its `angle_min` is not a number, or lies more than two whole turns from zero.
 - Its `angle_increment` gives fewer rays to a whole turn than the schedule needs, which is 130 with the default settings, or more than 300000.
 - It has no usable range.
-- The match started outside a keyframe that has no wide run of missing rays, or no ray had both a range and a wall to be compared with.
-- The match moved or turned the sensor faster than `max_speed` or `max_turn_rate`.
+- No ray had both a range and a wall to be compared with.
+- The match started outside the area that the keyframe saw, and the keyframe has no wide run of missing rays. After a start from the wheel odometry, the match from the last pose had no result either.
+- Every match of the scan with a result moved or turned the sensor faster than `max_speed` or `max_turn_rate`.
 
 In every case but the first, the node logs a warning. The next scan is matched as if the refused scan had not come. After a match that had no result, the node also forgets the previous motion. With the shipped file, the next match then starts at the last pose.
+
+The page on [sensors that do not see a whole turn](non-panoramic.md) says what a wide run of missing rays is. It also explains [the warnings](non-panoramic.md#what-the-node-tells-you) that come with a doubtful pose of a narrow sensor.
 
 ## Why a correction is refused
 

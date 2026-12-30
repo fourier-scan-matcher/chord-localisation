@@ -82,7 +82,7 @@ The fourth argument of `match` is the standard deviation of the noise on the dif
 
 ## What comes out
 
-`match` returns an empty `std::optional` when no ray has both a range and a known wall to compare it with, from any start. It also does so when the initial estimate lies outside the reference, unless the reference is one earlier scan with a wide run of missing rays. A match may start anywhere around such a scan, so it can return a wrong pose for a start behind a wall.
+`match` returns an empty `std::optional` when no ray has both a range and a known wall to compare it with, from any start. It also does so when the initial estimate lies outside the reference, unless the reference is one earlier scan with a [wide run of missing rays](non-panoramic.md#the-words-of-this-page). A match may start anywhere around such a scan, so it can return a wrong pose for a start behind a wall.
 
 The covariance is a 3 by 3 matrix in x, y and heading, in square metres, metres times radians and square radians. It says how far the noise of the ranges moves the pose. It takes the reference as right, so it does not include the errors of a map. The covariance is an `std::optional` too, and it is empty when the rays do not fix the pose, for example when three rays or fewer agree with the reference.
 

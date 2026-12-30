@@ -40,7 +40,7 @@ Write frame ids without a leading slash, because tf2 rejects one. The node check
 
 ## How the rays of a scan are laid out
 
-In both modes, each ray of a scan is laid out over a whole turn by its own angle, which is `angle_min` plus the number of the ray times `angle_increment`. A direction that the sensor does not cover counts as missing. So does a range that is not finite, or that lies outside `range_min` to `range_max`. A missing ray takes no part in a match. Only in the early stages of a match are short runs of missing rays bridged by a straight wall, as `widest_bridge` says.
+In both modes, each ray of a scan is laid out over a whole turn by its own angle, which is `angle_min` plus the number of the ray times `angle_increment`. A direction that the sensor does not cover counts as missing. So does a range that is not finite, or that lies outside `range_min` to `range_max`. A missing ray takes no part in a match. [Sensors that do not see a whole turn](non-panoramic.md) says what a sensor loses that does not cover all directions. Only in the early stages of a match are short runs of missing rays bridged by a straight wall, as `widest_bridge` says.
 
 ## `size_scan`
 
@@ -68,6 +68,8 @@ A result that fails the test makes the match start again from a random pose with
 
 The start of a match decides whether the match can succeed, because the result never leaves `xy_bound` and `t_bound` around it. The shipped file takes a new keyframe every 0.50 m or 5 degrees, so the sensor can be further from the keyframe than the `xy_bound` of 0.2 m. The shipped file therefore needs a start from the previous motion or from the wheel odometry. If you switch both off, set `keyframe_distance` to half of `xy_bound` at most. Every match then starts at the keyframe. It can follow a step between two scans only up to `xy_bound` less the distance that the sensor has already gone from the keyframe. In the worst case that is `xy_bound` less `keyframe_distance`. With a keyframe every 0.10 m and the shipped bound, that is a step of 0.10 m. It stands for 1 m/s at 10 scans per second, and for 0.5 m/s at 5 (all derived). At 5 scans per second, 11 of 72 simulated drives with that setting ended more than 1 m off. All 11 had a top speed above 1 m/s (measured). At 10 scans per second a keyframe every 0.15 m, with the bound at 0.2 m, lost 36 to 42 of 216 drives by more than 1 m, and a keyframe every 0.10 m lost 1 to 17 (measured). The section [Drives that get lost](odometry-limits.md#drives-that-get-lost) gives the table.
 
+`keyframe_overlap` can add a rule for a sensor that turns away from what the keyframe saw. It is off in the shipped file. [Settings that matter](non-panoramic.md#settings-that-matter) gives what was measured with it.
+
 ## `covariance_source`
 
 With `covariance_source: match`, the covariance is that of the pose of the robot in x, y and yaw. It says how far the noise of the ranges moves the pose. It takes the map as right, so it does not cover the errors of the map. When a match has no covariance, the squares of `xy_bound` and `t_bound` stand on the diagonal, as in odometry mode.
@@ -91,9 +93,9 @@ These settings belong to the matching method, and both modes read them. You shou
 | `ridge` | A very small number that is added to the diagonal of the linear equations of a step. It keeps the equations solvable when the rays do not fix the pose. | 1e-12 |
 | `step_epsilon_xy` | A stage ends at a step that is shorter than this, in metres, and also turns by less than `step_epsilon_heading`. | 0.001 |
 | `step_epsilon_heading` | The turn of such a step, in radians. | 0.0001 |
-| `limit_deviations` | What a match does with a ray that disagrees far more than the others. The difference between a measured range and the expected one is cut down to this many times the typical size of these differences. When the typical difference is 0.03 m, a ray that is 5 m off counts as 0.12 m off. The same number says when two headings fit equally well, and when an edge of the keyframe is a jump from a near wall to a far one. | 4.0 |
+| `limit_deviations` | What a match does with a ray that disagrees far more than the others. The difference between a measured range and the expected one is cut down to this many times the typical size of these differences. When the typical difference is 0.03 m, a ray that is 5 m off counts as 0.12 m off. The same number says when two headings fit equally well, when an edge of the keyframe is a jump from a near wall to a far one, and which of two matches of a scan the odometry keeps. | 4.0 |
 | `far_rays_below_harmonic` | A ray beyond that limit still helps to choose the direction of a step in the stages whose highest harmonic is below this one. With 16 those are the stages 8 and 12. | 16 |
-| `widest_bridge` | A short run of rays without a range is filled with a straight wall between the two measured rays beside it. This is the widest angle between those two rays, in radians. 0.09 is about 5 degrees. | 0.09 |
+| `widest_bridge` | A short run of rays without a range is filled with a straight wall between the two measured rays beside it. This is the widest angle between those two rays, in radians. 0.09 is about 5 degrees. A longer run is a [wide run of missing rays](non-panoramic.md#the-words-of-this-page) and stays open. A sensor that leaves out more of the turn than this angle counts as one that does not see the whole turn. | 0.09 |
 | `bridges_below_harmonic` | The filled runs hold in the stages whose highest harmonic is below this one. With 32 those are the stages 8 to 24. | 32 |
 | `last_stage_steps` | The most steps of the last stage, which comes after the schedule and compares the ranges themselves. | 10 |
 | `last_stage_tries` | How often one step of the last stage is solved before that stage ends. | 4 |
