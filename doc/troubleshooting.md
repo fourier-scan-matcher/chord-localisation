@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page lists why a scan of odometry mode gets no pose and why a correction of amelioration mode is refused. It shows how to check the times in the scans of your driver. It describes three faults in which a pose or its covariance is wrong and no warning comes. It also says what the warning about the bounds is worth, and what to do about a node that does not end. [Troubleshooting](../README.md#troubleshooting) in the README covers the most common cases. [Limits of odometry mode](odometry-limits.md) says when the odometry loses its way.
+This page lists why a scan of odometry mode gets no pose and why a correction of amelioration mode is refused. It shows how to check the times in the scans of your driver. It describes three faults in which a pose or its covariance is wrong and no warning comes, and calls of `correct_once` that wait for an answer. It also says what the warning about the bounds is worth, and what to do about a node that does not end. [Troubleshooting](../README.md#troubleshooting) in the README covers the most common cases. [Limits of odometry mode](odometry-limits.md) says when the odometry loses its way.
 
 "Measured" means that it was measured in simulation. The matching code has changed since release 1.0.0, and "measured with this version" means that the changed code gave the figure. For odometry mode that was the state just before the rules for sensors that do not see a whole turn were added. "Derived" means that it follows by arithmetic from other statements. "Read from the code" means that nobody has measured it.
 
@@ -37,7 +37,7 @@ Every refusal is a sentence. `correct_once` returns it as its message. For an es
 - The scan or the estimate is stamped before zero.
 - The place of the sensor on the robot cannot be read from the transform tree within `tf_lookup_timeout`, or carries no heading.
 - The node was stopped before the match began.
-- The estimate places the sensor outside the free space of the map, at the stamp of the scan. The node moves the place of the estimate back to that stamp by the wheel odometry, so a jump of the wheel odometry between the two stamps can cause this too. Outside the free space is a position outside the map, on a cell of which nothing is known, beyond a wall, or in a free area that no wall borders.
+- The estimate places the sensor outside the free space of the map. With `corrects_sweep` on, the node first moves the place of an estimate with another stamp to the stamp of the scan, by the wheel odometry. When this changed the place, the reason ends with "at the stamp of the scan". A jump of the wheel odometry between the two stamps can cause this too. Outside the free space is a position outside the map, on a cell of which nothing is known, beyond a wall, or in a free area that no wall borders.
 - No ray has both a range in the scan and a known wall in the map.
 
 The node does not refuse a correction because the match is poor. Two kinds of doubtful result are published with a warning. One is a result that lies on the bounds around the estimate. This warning comes at most every ten seconds. The other is a result that fails the acceptance test of `range_noise` after all restarts. This warning comes for every such result. The message of `correct_once` names both too, for example `corrected, but the published pose lies on the bound around the start of its match (xy_bound), so the match was cut there and the pose may be wrong`. The section [The bounds of the estimate](#the-bounds-of-the-estimate) says how far you can rely on the warning about the bounds.
@@ -104,6 +104,12 @@ The correction is still published. The second warning comes when the estimate ha
 - With 0.000 s, the tree holds no route between `odom_frame_id` and the frame of the scan. Check the name in `odom_frame_id`, and check that the wheel odometry publishes its transform. If your robot has no wheel odometry, set `corrects_sweep` to `false`. The poses stay the same, and the warning stops.
 - When the reason says that the stamp is zero, the scan or the estimate came without a stamp. The node then does not wait, whatever time the warning gives. Let the sender fill in the stamp.
 - Otherwise, with the value of `tf_lookup_timeout`, the tree has a route, but not for the time of the scan or of the estimate. The wheel odometry has stopped or arrives late, or `time_increment` is too large. Each correction then takes longer by up to that time.
+
+## Calls of `correct_once` that wait
+
+When several calls of `correct_once` arrive at the same moment, the node can leave one or two of them without an answer until its next message arrives. On a robot that is the next scan. With scans that came 10 times a second, 66 of 4800 calls waited longer than 0.02 s, and the longest wait was 0.092 s. No call stayed open once a scan had arrived (all measured, four calls at a time, with Fast DDS). Without a scan or another message the calls stay open.
+
+With Cyclone DDS no call was left waiting in 36000 calls (measured). A single call at a time does not meet this fault (inferred, because it needs a second request that arrives while the first one is taken).
 
 ## A path that goes wrong among trunks or posts
 

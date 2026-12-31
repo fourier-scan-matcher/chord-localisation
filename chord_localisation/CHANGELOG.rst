@@ -9,7 +9,8 @@ Forthcoming
   of the scan. Before, it was about the one in the middle of the scan. In
   amelioration mode the corrected pose is the one at the stamp of the estimate,
   which its message carries. The node takes the motion between the two stamps
-  from the wheel odometry, which may not jump there. The new parameter
+  from the wheel odometry, which may not jump there. A scan stamped before zero
+  is refused in amelioration mode too. The new parameter
   ``corrects_sweep`` switches the correction off, and it is on by default.
 * Reads the ``time_increment`` of a scan, and takes its stamp for the time of
   the first ray. A driver that writes other values gives wrong poses. The page

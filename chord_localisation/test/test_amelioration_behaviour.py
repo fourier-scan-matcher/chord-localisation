@@ -253,8 +253,10 @@ class TestAmeliorationBehaviour(NodeCase):
         self.assertAlmostEqual(published.range_max, RANGE_MAX, places=6)
 
     def test_an_estimate_outside_the_map_is_refused(self):
-        """Refuse an estimate that lies outside the map."""
-        self.assertIn('outside', self.refusal(pose=(-20.0, -20.0, 0.0)))
+        """Refuse an estimate outside the map, which no wheels have moved."""
+        reason = self.refusal(pose=(-20.0, -20.0, 0.0))
+        self.assertIn('outside', reason)
+        self.assertNotIn('at the stamp of the scan', reason)
 
     def test_an_estimate_in_another_frame_is_refused(self):
         """Refuse an estimate in a frame other than that of the map."""

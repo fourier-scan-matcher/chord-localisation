@@ -817,8 +817,11 @@ Interface::Correction Interface::correctFrom(
   const Pose initial = compose(estimated_sensor, scan_on_sensor);
   if (!isInside(initial, *map))
   {
-    return refused("the estimate places the sensor outside the free space of "
-      "the map, at the stamp of the scan");
+    const bool was_moved =
+      motion.x != 0.0 || motion.y != 0.0 || motion.heading != 0.0;
+    return refused(std::string("the estimate places the sensor outside the "
+      "free space of the map") +
+      (was_moved ? ", at the stamp of the scan" : ""));
   }
 
   const Clock::time_point match_start = Clock::now();

@@ -80,6 +80,8 @@ The initial estimate has to be near the true pose, because the result never leav
 
 The fourth argument of `match` is the standard deviation of the noise on the difference between a measured range and the range cast from the reference, in metres. It is optional, and the example leaves it out. Without it, `match` returns the pose it ends at and does not test it. With it, `match` tests its result and starts again from another pose when the test fails. The fifth argument then has to supply those poses, and `uniformRestarts` makes a source of them. When every start fails the test, `match` still returns the one that fits best.
 
+Compile the library without `-Ofast` and `-ffast-math`. With `-Ofast`, a match in which more than half of the rays were infinite did not end within 20 s, and with `-fno-finite-math-only` added it did (measured).
+
 ## What comes out
 
 `match` returns an empty `std::optional` when no ray has both a range and a known wall to compare it with, from any start. It also does so when the initial estimate lies outside the reference, unless the reference is one earlier scan with a [wide run of missing rays](non-panoramic.md#the-words-of-this-page). A match may start anywhere around such a scan, so it can return a wrong pose for a start behind a wall.
