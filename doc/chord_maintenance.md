@@ -2,13 +2,13 @@
 
 This page is for the people who change the code. It gives the reasons and the numbers behind the code, the settings and the tests. [How CHORD works](chord.md) explains the method first, and this page uses its words. [The README](../README.md) says how to build and run the package.
 
-Each figure has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. With these rules, 24 simulated drives of 100 to 500 m with 3600 rays had the same errors, at a range noise of 0.01, 0.03 and 0.10 m (measured with this version). "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. The parts on sensors that do not see a whole turn, and on when a scan can become the keyframe, describe rules that release 1.0.0 does not have. Their figures come from a development version with these rules, and "this version" stands for that one there. It did not yet have the settled limit, the fitted walls of a grid and the correction for the motion during a scan. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
+Each figure has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. With these rules, 24 simulated drives of 100 to 500 m with 3600 rays had the same errors, at a range noise of 0.01, 0.03 and 0.10 m (measured with this version). "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. The parts on sensors that do not see a whole turn, and on when a scan can become the keyframe, describe rules that release 1.0.0 does not have. Their figures come from a development version with these rules, and "this version" stands for that one there. It did not yet have the settled limit, the depth of the walls of a grid and the correction for the motion during a scan. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
 
 ## How the figures were made
 
 Most figures come from simulated matches whose true pose is known. This part says how a match was drawn, so that a reader can judge the figures and draw such matches again.
 
-Most figures of this page were measured with release 1.0.0, and nobody has measured them again. The matching code has changed since then in five places. These are the cast, the walls of an occupancy grid, the depth of these walls, the limit of the last stage, and the rules for sensors that do not see a whole turn. A figure that was measured with this version says so where it stands.
+Most figures of this page were measured with release 1.0.0, and nobody has measured them again. The matching code has changed since then in four places. These are the cast, the depth of the walls of an occupancy grid, the limit of the last stage, and the rules for sensors that do not see a whole turn. A figure that was measured with this version says so where it stands.
 
 ### The simulated matches
 
@@ -83,68 +83,14 @@ A ray that stops at a gap of a map still gets the range to the gap. A step can b
 
 The code turns a grid into closed polygons once, when the map arrives. Each match then casts against edges, as with any other map.
 
-It follows the boundary between the free cells and the others, with the free cell on its left. The cells on the other side are called blocked here. The code then draws the boundary with as few straight parts as fit the cells, at any angle to the rows. A part beside occupied cells is a wall. A part beside unknown cells or beside the end of the grid is a gap.
+It follows the boundary between the free cells and the others, with the free cell on its left. A corner is set where the boundary turns, and where the other side changes between occupied and unknown. A straight wall along a row therefore needs two corners, whatever its length is. A side beside an occupied cell is a wall. A side beside an unknown cell or at the end of the grid is a gap.
 
-- Each part runs along the middles of its blocked cells. The map says that the surface lies somewhere in the cell, and the middle is the mean of all places in it (derived). [The depth of the walls](#the-depth-of-the-walls) says how a match corrects this place. A wall of one cell in width becomes a line that is seen from both sides.
-- A single blocked cell between free cells would shrink to a point and stop no ray, so it keeps its four sides.
+- A wall runs through the middle of its cells, half a cell behind their sides. The map says that the surface lies somewhere in the cell, and the middle is the mean of all places in it (derived). [The depth of the walls](#the-depth-of-the-walls) says how a match corrects this place. A wall of one cell in width becomes a line that is seen from both sides.
+- A single occupied cell would shrink to a point and stop no ray, so it keeps its four sides.
 - Two occupied cells can touch at a corner only, as in a thin wall that runs across the grid at 45 degrees. The boundary then turns left and stays beside the same free cell. The two cells belong to one wall, and no ray passes between them.
-- A wall through the middles of its cells ends half a cell too early at a free end. A ray that just met this end can pass it (derived).
+- Moving the walls into the cells shortens a wall by half a cell at a free end. A ray that just met this end can pass it (derived).
 - A free area that no occupied cell borders is left out, and its cells count as unknown. No ray from there meets a wall, so a match that starts there has no result in any case (derived).
-
-### Which straight line fits a run of cells
-
-The code looks for a line that crosses each blocked cell of a run and no free cell beside the run. Give a line the normal n with `|n.x| + |n.y| = 1` and the offset c, with all lengths in cells. The line crosses the cell with the middle m when `|n * m - c| < 1/2` (derived). A wall therefore passes within half a cell of the middle of each cell that it marks, along a row or along a column.
-
-Take the lines whose normal lies in one quadrant. The condition is then linear in two numbers, which are the share of y in the normal and the offset c. The lines that cross all cells of a run make a convex polygon in these two numbers, and each further cell cuts it. The run goes on until no line is left (derived).
-
-- The free cells beside the run cut the polygon too, because the wall crosses none of them. Without this rule, one diagonal line would take the place of a pillar of 2 by 2 cells (derived).
-- The cells of a straight wall all cut the polygon at nearly the same point. The code keeps one corner there and not one for each cell. Without this rule, the time for a straight wall grew with the square of its length (measured on a development version).
-
-### How a boundary is split into parts
-
-The code takes the split with the fewest parts. Of all such splits it takes the one with the least sum of the squared distances between the lines and the middles of their cells.
-
-The code first goes as far as possible from each start. This gives the fewest parts, and the last place at which each part can start. It then goes back from the last part to the first, and finds the best end for each start. Two facts keep the time short. A run that starts earlier reaches no farther, and a run that ends later has no smaller sum of squares (both derived).
-
-| Grid | Time of the conversion |
-| --- | --- |
-| Hall of 8000 by 60 cells with straight walls | 0.035 s |
-| The same with a step of one row in the wall every 1000 cells | 0.039 s |
-| 4000 by 4000 cells, only the outer walls | 0.73 s |
-| 4000 by 4000 cells, a wall every 40 rows with a step every 1000 cells | 1.17 s |
-| 4000 by 4000 cells, 10 % of the cells occupied at random | 3.99 s |
-| Three maps of halls | 0.04, 0.07 and 0.09 s |
-
-The times are the least of three runs on one core, with other work on the machine (measured with this version). Release 1.0.0 took 0.3 to 0.7 s for grids of 4000 by 4000 cells (measured in another run). The node handles no scan and no estimate while it converts a map (read from the code).
-
-### The line of a part
-
-The code draws a part along the line with the least squares of the distances to the middles of its cells.
-
-- Each cell of the run counts once. A cell that touches the free cells at a corner only counts too. Without it, the middles would lie too near to the free cells by half the sine of the tilt, in cells. That is 0.85 cm at 20 degrees with cells of 5 cm (derived).
-- The middles of the free cells have to lie on the left of the line, and the middles of the cells behind the wall on its right. This has to hold between the first and the last cell that the line crosses. A part whose line breaks this rule takes the line in the middle of all those that cross its cells. On three maps of halls this happened to 1 of 9335 parts, and that part was a gap (measured on a development version that draws these maps as this version does).
-
-On synthetic grids without errors, the outline then lies near the true walls. The median distance was 0.02 cells at a tilt of 3 degrees and of 20 degrees. With release 1.0.0 it was 0.30 and 0.28 cells. Without a tilt it is 0.30 cells for both, because a wall along a row can lie anywhere in its cells (measured on a development version).
-
-### Where two parts meet
-
-Two parts of one kind meet where their lines cross. Both lines have to cross their end cell there, and the point has to lie in one of the two end cells. Otherwise each part ends in the last cell that its line crosses, and each cell between these two gets a corner at its middle.
-
-The outline keeps one rule. The middle of each free cell lies inside, and no edge passes between the middles of two free cells that share a side. So a doorway of one cell in width stays open. The rule does not hold for a free area without a wall, because that area is left out.
-
-There is no closed proof of this rule. Each corner lies in a blocked cell. An edge that joins two blocked cells which follow one another can at most touch the middle of the free cell inside the turn (both derived). The open step is an edge along the line of a part. Nobody has proved that such an edge never parts the middles of two neighbouring free cells. The evidence is a run on random grids. In 72000 random grids with 7303640 free middles, no middle lay outside and no pair was parted (measured with this version). The same held for 900000 further random grids with 43290308 free middles, and for three maps of halls (measured on a development version).
-
-### What the outline loses
-
-- The outline depends slightly on how the map is turned or mirrored. The first side that the code meets decides where the split begins. In rooms with pillars and a doorway, 90 % of the rays agreed to 0.004 cells after a turn or a mirror. For 99 % it was 0.16 cells, and 0.08 % of the rays differed by more than 3 cells (measured on a development version).
-- A world whose walls are the cells themselves is not a world of straight walls. A simulator that lets a ray stop in the first occupied cell of a map makes such a world. In two of them the mean position error of the corrections was 13.0 and 12.5 % larger than with release 1.0.0 (measured on a development version, with the depth of the walls).
-- A pillar of two to four cells looks narrower than its cells are, because it is drawn along one line or close to one. From one direction it can even vanish. An example is a pillar of two cells in one row and two in the next row, one cell aside. Seen along its line, it stops no ray. The table gives the mean share of the true width that the rays see, from 48 directions (all measured on a development version).
-
-| Cells of the pillar | Release 1.0.0 | Straight walls |
-| --- | --- | --- |
-| 2 | 0.46 | 0.35 |
-| 3 | 0.60 | 0.48 |
-| 4 | 0.63 | 0.51 |
+- A slanted wall becomes a staircase of cells, so its edges lie up to a part of a cell from the true wall (derived).
 
 ## The harmonics and the transform
 
@@ -399,15 +345,15 @@ Against an occupancy grid, the last stage solves how deep all walls together lie
 
 A grid does not say where in a cell the surface lies, so each wall is drawn through the middles of its cells. The error of that place is largely the same for all walls, because one program marks all cells by one rule. The table shows it on 150 simulated grids with 10 matches each, at 3600 rays and a range noise of 0.01 m. In the last three rows, 80 simulated scans marked the cells, and a cell is occupied from a share of hits on. A cell gives the mean position error in millimetres (measured on a development version).
 
-| How the cells were marked | Release 1.0.0 | Straight walls | Straight walls with the depth |
-| --- | --- | --- | --- |
-| Each cell that a wall touches | 2.48 | 0.77 | 0.77 |
-| Each cell that holds a piece of wall of at least half a cell in length | 3.06 | 0.68 | 0.68 |
-| From 10 % of the hits on | 6.36 | 4.90 | 3.09 |
-| From 25 % of the hits on | 3.36 | 4.06 | 3.12 |
-| From 50 % of the hits on | 8.95 | 10.73 | 3.45 |
+| How the cells were marked | Release 1.0.0 | With the depth |
+| --- | --- | --- |
+| Each cell that a wall touches | 2.48 | 2.17 |
+| Each cell that holds a piece of wall of at least half a cell in length | 3.06 | 2.05 |
+| From 10 % of the hits on | 6.36 | 4.12 |
+| From 25 % of the hits on | 3.36 | 3.42 |
+| From 50 % of the hits on | 8.95 | 4.24 |
 
-Without the depth, straight walls make the last two rows worse than release 1.0.0. The drawn walls lay 5.8 and 20.5 mm too deep there in the mean. With all walls moved by these distances, the errors fell to 3.32 and 3.58 mm (measured on a development version).
+The change in the fourth row is no larger than chance explains. Its 95 % interval goes from -1 to +4 % (measured on a development version).
 
 ### The equation
 
@@ -434,7 +380,7 @@ The code solves the depth only when the scan fixes it. Take the sum of the squar
 
 Otherwise the depth stays 0, and the field `depth_m` of the result is empty.
 
-The first rule is there for a sensor that sees one wall, or two walls that meet in a corner. A depth then does the same to nearly all ranges as a move of the sensor. Only the rays beside corners say otherwise, and their rates are not exact. With the second rule alone, the position error in a corner rose from 0.47 to 24.8 mm (measured on a development version). In simulated scenes in which the depth cannot be found, the share was at most 0.015 in 95 % of the matches. In scenes in which it can be found, it was at least 0.26 in 95 % of them. On two recordings of trucks it was at least 0.09 in 95 % (measured on a development version). The default of 0.05 is a choice between these figures and does not follow from them.
+The first rule is there for a sensor that sees one wall, or two walls that meet in a corner. A depth then does the same to nearly all ranges as a move of the sensor. Only the rays beside corners say otherwise, and their rates are not exact. With the second rule alone, the position error in a corner rose from 0.47 to 24.8 mm (measured on a development version). In simulated scenes in which the depth cannot be found, the share was at most 0.015 in 95 % of the matches. In scenes in which it can be found, it was at least 0.26 in 95 % of them. On two recordings of trucks it was at least 0.09 in 95 %. These shares were measured on a development version that drew a slanted wall of a grid as one straight line. The default of 0.05 is a choice between them and does not follow from them. A slanted wall in steps can lift the share above it, as the [known weak points](#known-weak-points) say.
 
 ### What a result says about the depth
 
@@ -1353,9 +1299,7 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 - Take a long corridor in which 15 to 30 % of the rays meet things that the map lacks. More matches end at a wrong place there than with a limit that is taken once, as in release 1.0.0. The settled limit also costs accuracy against an earlier scan whose ranges come in coarse steps. [Where the settled limit loses](#where-the-settled-limit-loses) gives the figures.
 - A thin thing in front of the walls can pull the depth of the walls to 0. [The depth behind a thin thing](#the-depth-behind-a-thin-thing) gives the figures.
 - The depth can make the position worse for a sensor that sees only a part of a turn. This happens when each wall of the map has an error of its own. In a room of 6 by 4 m with a view of 180 degrees, the RMS position error rose from 1.81 to 2.11 cm. When all walls shared one depth, it fell from 1.45 to 0.10 cm (measured on a development version, with polygons as walls).
-- Where the depth cannot be solved, a straight wall can lie further from the truth than the edges of release 1.0.0 did. Take one wall alone, on a grid whose cells are occupied from 25 % of the hits of simulated scans on. The error across the wall was 5.7 mm, and with release 1.0.0 it was 3.3 mm (measured on a development version).
-- A straight wall of more than about 16000 cells can be split once more than needed. That is 800 m with cells of 0.05 m. The code takes two corners of the polygon of lines for one when they lie less than 1e-9 apart. At that length the room for a line is no larger than this (derived, a rough estimate). No such split was seen in 80 walls of 16000 cells, 80 of 20000 and 40 of 60000 (measured with this version).
-- Small pillars look narrower than their cells, see [what the outline loses](#what-the-outline-loses).
+- The steps of a slanted wall can feign a depth for a sensor that sees one corner only. On grids whose every touched cell is occupied, the code solved a depth in each of 300 such matches. The mean position error rose from 4.7 mm with release 1.0.0 to 6.0 mm (measured on a development version).
 - The search for the heading fails from some starts in a room about 1 m wide.
 - In a room that looks the same after a turn, the stages can turn the heading away from the true one.
 - Against a wrong map, the largest position errors are above those of FSM.
@@ -1530,10 +1474,7 @@ The tests check what a caller sees, through the public headers and the running n
 | The Jacobian beside a pillar | Central differences of the limited range differences | The same, and one ray for each jump |
 | The change of a range with the depth of its wall | The inverse cosine of the angle to a flat wall | The error of a mean of two values beside the ray. Beside a gap it is the error of a one-sided difference, and on a wall at a flat angle a share of 1e-9 for rounding |
 | Transforms on several threads | Harmonic 0 of a list of ones, which is their number | 1e-6 for rounding |
-| The polygons of a grid | Rectangles drawn through the middle of the blocked cells | 1e-9 m |
-| The outline of a slanted wall | The line that marked the cells of the grid | Half a cell beside the line, and one cell at each end |
-| The line of a wall and the place where two walls meet | The line of least squares through the middles of the cells, computed by the test | 1e-9 cells |
-| The middles of the free cells of 300 random grids and 9 drawn ones | All lie inside, and no edge parts two that share a side | none |
+| The polygons of a grid | Rectangles drawn through the middle of the occupied cells | 1e-9 m |
 | A match without noise | The pose at which the scan was cast | 1 mm and 0.0001 rad, the step at which a stage ends |
 | A match of two narrow scans, with 180, 120 and 90 degrees, and one that starts beyond the blind sector | The pose at which the scan was cast | The same |
 | The search for the heading in rooms that look the same after a turn | The initial heading, which a match without any step returns | 1e-12 rad |

@@ -133,7 +133,7 @@ With `covariance_source: match`, the covariance is that of the pose of the robot
 
 ## Walls and unknown cells of the map
 
-A wall runs as a straight line through the middles of its blocked cells, at any angle to the rows, because a grid does not say where in a cell the surface lies. A match can then move all walls together by up to half a cell, see `least_depth_share` in [Settings of the CHORD estimate](#settings-of-the-chord-estimate). No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
+A wall runs through the middle of its cells, because a grid does not say where in a cell the surface lies. A match can then move all walls together by up to half a cell, see `least_depth_share` in [Settings of the CHORD estimate](#settings-of-the-chord-estimate). No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
 
 ## Settings of the CHORD estimate
 

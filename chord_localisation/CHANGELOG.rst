@@ -29,13 +29,8 @@ Changelog for package chord_localisation
   against an earlier scan takes about as long as before. The ranges stay the
   same to rounding. In rare cases rounding decides whether a ray counts, and a
   match then ends at another pose.
-* Draws the walls of an occupancy grid as straight lines at any angle, in place
-  of edges along the rows and the columns. Each line is fitted to the middles
-  of the cells that one wall marks. A free area that no occupied cell borders is
-  left out, and an estimate that lies in one is refused as outside the free
-  space of the map. The conversion of a map takes longer, for example up to 4 s
-  for 4000 by 4000 cells. Pillars of two to four cells look narrower than
-  before.
+* Leaves out the free areas of an occupancy grid that no occupied cell borders.
+  An estimate that lies in one is refused as outside the free space of the map.
 * Solves the depth of the walls of an occupancy grid in the last stage of a
   match, as one number for all walls and by at most half a cell. A grid does not
   say where in a cell the surface of a wall lies. The new field ``depth_m`` of
