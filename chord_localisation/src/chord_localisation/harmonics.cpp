@@ -204,31 +204,37 @@ void addSlopes(std::span<const double> ranges, double limit_m,
       const double relative = is_jump ?
         kept / std::min(ranges[ray], ranges[next]) :
         std::log(ranges[next] / ranges[ray]);
+      const bool has_depth = !slopes.depth.empty();
+      const double tangent = 2.0 * relative / two_spacings_rad;
+      const double half_rate =
+        has_depth ? 0.5 * std::sqrt(1.0 + tangent * tangent) : 0.0;
       for (const auto& [side, beside] :
         {std::pair(ray, before), std::pair(next, after)})
       {
-        const bool is_only_change = !isKnown(beside);
-        if (is_only_change && wall)
+        if (isKnown(beside))
+        {
+          slopes.range[side] += kept / two_spacings_rad;
+          slopes.relative[side] += relative / two_spacings_rad;
+          if (has_depth)
+          {
+            slopes.depth[side] += half_rate;
+          }
+          continue;
+        }
+        if (wall)
         {
           slopes.range[side] = wall->range;
           slopes.relative[side] = wall->relative;
-          continue;
         }
-        if (is_only_change && is_jump)
+        else if (!is_jump)
         {
-          continue;
+          slopes.range[side] = kept / spacing_rad;
+          slopes.relative[side] = relative / spacing_rad;
         }
-        const double angle_rad =
-          is_only_change ? spacing_rad : two_spacings_rad;
-        slopes.range[side] += kept / angle_rad;
-        slopes.relative[side] += relative / angle_rad;
-      }
-      if (!slopes.depth.empty())
-      {
-        const double tangent = 2.0 * relative / two_spacings_rad;
-        const double half_rate = 0.5 * std::sqrt(1.0 + tangent * tangent);
-        slopes.depth[ray] += half_rate;
-        slopes.depth[next] += half_rate;
+        if (has_depth)
+        {
+          slopes.depth[side] = std::hypot(1.0, slopes.relative[side]);
+        }
       }
     }
     before = change;

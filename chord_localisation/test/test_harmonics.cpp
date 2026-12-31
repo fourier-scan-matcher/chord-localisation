@@ -74,7 +74,7 @@ std::vector<double> product(const std::vector<double>& a,
 ScanSlopes slopesOf(const std::vector<double>& ranges, double limit_m)
 {
   ScanSlopes slopes{std::vector<double>(ranges.size()),
-    std::vector<double>(ranges.size())};
+    std::vector<double>(ranges.size()), std::vector<double>(ranges.size())};
   limitedSlopes(ranges, limit_m, slopes);
   return slopes;
 }
@@ -318,6 +318,37 @@ TEST_P(SlopesOnFlatWall, GiveChangeOfRangeWithDepthOfWall)
 INSTANTIATE_TEST_SUITE_P(RayCounts, SlopesOnFlatWall,
   ::testing::Values(360, 3600));
 
+/** @brief Beside a ray with no range the slope with the depth is the inverse
+ * cosine of the angle to the normal of the wall too, for the last ray as for
+ * those before it. The tolerance is the error of a one-sided difference. */
+TEST(SlopesBesideGap, GiveChangeOfRangeWithDepthOfWall)
+{
+  const std::size_t ray_count = 360;
+  const std::size_t rays_to_a_side = 20;
+  const std::size_t ahead = ray_count / 2;
+  const double distance_m = 2.0;
+  const double limit_m = 0.1;
+  std::vector<double> ranges(ray_count,
+    std::numeric_limits<double>::infinity());
+  for (std::size_t i = ahead - rays_to_a_side; i <= ahead + rays_to_a_side; ++i)
+  {
+    ranges[i] = distance_m / std::cos(rayBearing(i, ray_count, 0.0));
+  }
+  ScanSlopes slopes{std::vector<double>(ray_count),
+    std::vector<double>(ray_count), std::vector<double>(ray_count)};
+
+  limitedSlopes(ranges, limit_m, slopes);
+
+  const double cosine =
+    std::cos(rayBearing(ahead + rays_to_a_side, ray_count, 0.0));
+  const double tolerance = raySpacing(ray_count) / (2.0 * cosine * cosine);
+  for (std::size_t i = ahead - rays_to_a_side; i <= ahead + rays_to_a_side; ++i)
+  {
+    EXPECT_NEAR(slopes.depth[i],
+      1.0 / std::cos(rayBearing(i, ray_count, 0.0)), tolerance) << "ray " << i;
+  }
+}
+
 class SlopesBesideMissingRays : public ::testing::TestWithParam<double>
 {
 };
@@ -401,6 +432,7 @@ TEST(SlopesBesideJump, AreZeroAtRayWithNoOtherNeighbour)
 
   EXPECT_EQ(slopes.range[measured_count - 1], 0.0);
   EXPECT_EQ(slopes.relative[measured_count - 1], 0.0);
+  EXPECT_EQ(slopes.depth[measured_count - 1], 1.0);
 }
 
 /** @brief A wall seen at a flat angle, as a sensor in a corridor sees it. The
@@ -484,11 +516,13 @@ TEST_P(SlopesAtEndOfFlatAngleWall, FollowWallAtLastRay)
   const std::size_t last = wall_.rayAt(last_place_);
   const double relative = wall_.relativeSlopeAt(last_place_);
   const double slope = relative * wall_.rangeAt(last_place_);
+  const double depth = 1.0 / std::sin(wall_.angleAt(last_place_));
 
   const ScanSlopes slopes = slopesOf(wall_.scan(), flat_wall_limit_m);
 
   EXPECT_NEAR(slopes.relative[last], relative, slope_rounding * relative);
   EXPECT_NEAR(slopes.range[last], slope, slope_rounding * slope);
+  EXPECT_NEAR(slopes.depth[last], depth, slope_rounding * depth);
 }
 
 /** @brief The first ray after a ray with no range has the analytic slope of the
@@ -822,6 +856,7 @@ TEST(SlopesOfTwoRays, FollowTheirChangeWithinLimitOnly)
   const double slope = change_m / raySpacing(wall.ray_count);
   const double relative = std::log(wall.rangeAt(1) / wall.rangeAt(0)) /
     raySpacing(wall.ray_count);
+  const double depth = std::hypot(1.0, relative);
 
   const ScanSlopes within = slopesOf(ranges, 2.0 * change_m);
   const ScanSlopes beyond = slopesOf(ranges, change_m / 2.0);
@@ -830,8 +865,10 @@ TEST(SlopesOfTwoRays, FollowTheirChangeWithinLimitOnly)
   {
     EXPECT_NEAR(within.range[ray], slope, slope_rounding * slope);
     EXPECT_NEAR(within.relative[ray], relative, slope_rounding * relative);
+    EXPECT_NEAR(within.depth[ray], depth, slope_rounding * depth);
     EXPECT_EQ(beyond.range[ray], 0.0);
     EXPECT_EQ(beyond.relative[ray], 0.0);
+    EXPECT_EQ(beyond.depth[ray], 1.0);
   }
 }
 

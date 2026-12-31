@@ -413,7 +413,7 @@ Without the depth, straight walls make the last two rows worse than release 1.0.
 
 Let all walls lie deeper than drawn by D, along their normals. Let a be the angle between ray i and the normal of its wall. The range of the ray then grows by `D / cos(a)`. The relative slope t of the ray is the tangent of a, so this is `D * sqrt(1 + t^2)` (derived). The root is the rate of the depth.
 
-- The code computes the root for the two changes beside a ray and takes their mean, as it does for the slopes. The root of the mean slope is wrong beside a corner. It doubled the false information there, with 0.187 against 0.090 (computed for two exact walls).
+- The code computes the root for the two changes beside a ray and takes their mean, as it does for the slopes. The last ray before a gap has one change only, and takes the root of its own slope. The root of the mean slope is wrong beside a corner. It doubled the false information there, with 0.187 against 0.090 (computed for two exact walls).
 - The code takes the depth out of the equations first and keeps it within its bound. The pose is then the best one with that depth. The damping acts on x, y and heading only.
 - A trial is judged by its own depth and its own rates.
 - The first depth comes from the equations at the chosen pose. The limit is then taken once more from the range differences that are left after this depth, and the lower of the two limits holds.
@@ -1582,7 +1582,7 @@ The tests check what a caller sees, through the public headers and the running n
 | The slope at the last ray before a gap | The slope of the straight wall that the ray meets, computed from its distance and its angle | 1e-9 of the slope for rounding |
 | The Jacobian | Central differences of the harmonics of cast scans | The error of sampling at the corners of the room |
 | The Jacobian beside a pillar | Central differences of the limited range differences | The same, and one ray for each jump |
-| The change of a range with the depth of its wall | The inverse cosine of the angle to a flat wall | The error of a mean of two values beside the ray |
+| The change of a range with the depth of its wall | The inverse cosine of the angle to a flat wall | The error of a mean of two values beside the ray. Beside a gap it is the error of a one-sided difference, and on a wall at a flat angle a share of 1e-9 for rounding |
 | Transforms on several threads | Harmonic 0 of a list of ones, which is their number | 1e-6 for rounding |
 | The polygons of a grid | Rectangles drawn through the middle of the blocked cells | 1e-9 m |
 | The outline of a slanted wall | The line that marked the cells of the grid | Half a cell beside the line, and one cell at each end |
