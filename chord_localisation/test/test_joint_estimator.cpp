@@ -1072,6 +1072,82 @@ TEST(Solve, HasNoCovarianceWhenOneRayFixesDirection)
     .covariance.has_value());
 }
 
+/** @brief Returns a room with a wall of 8 m, a wall of 6 m and a slanted wall
+ * of 10 m, whose middle lies a distance further out than a straight wall. All
+ * lengths are multiplied by a scale. */
+Polygon roomWithBentWall(double bend_m, double scale)
+{
+  return {{0.0, 0.0}, {8.0 * scale, 0.0},
+    {(4.0 + 0.6 * bend_m) * scale, (3.0 + 0.8 * bend_m) * scale},
+    {0.0, 6.0 * scale}};
+}
+
+/** @brief Returns the pose before the middle of the slanted wall, at 0.5 m
+ * times the scale of the room. A sensor with `slanted_wall_view_rad` sees no
+ * other wall from it. */
+Pose beforeSlantedWall(double scale)
+{
+  return {3.7 * scale, 2.6 * scale, 0.45};
+}
+
+constexpr double slanted_wall_view_rad = pi / 2.0;
+
+/** @brief A result has no covariance when all rays meet one straight wall, at a
+ * slant to the axes or along one, because they do not fix the position along
+ * it. */
+TEST(Solve, HasNoCovarianceFromOneStraightWall)
+{
+  const double range_noise_m = 0.01;
+  const std::size_t scan_count = 100;
+  const std::vector<std::pair<Polygon, Pose>> places{
+    {roomWithBentWall(0.0, 1.0), beforeSlantedWall(1.0)},
+    {rectangle(8.0, 3.0), {4.0, 2.5, 1.17}}};
+  std::mt19937_64 engine(3);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(Parameters{}, ray_count);
+
+  for (const auto& [room, truth] : places)
+  {
+    for (std::size_t i = 0; i < scan_count; ++i)
+    {
+      std::vector<double> scan =
+        scanWithFieldOfView(truth, room, ray_count, slanted_wall_view_rad);
+      addNoise(scan, noise, engine);
+
+      EXPECT_FALSE(estimator.solve(scan, {room}, truth, truth)
+        .covariance.has_value()) << "scan " << i;
+    }
+  }
+}
+
+/** @brief The covariance agrees with the errors when the rays meet two walls
+ * that are nearly in line, which fix the position along them only weakly, in a
+ * room of either size. */
+TEST(Solve, GivesCovarianceThatAgreesWithErrorsOfWallsNearlyInLine)
+{
+  const double range_noise_m = 1e-5;
+  const double bend_m = 0.005;
+  JointEstimator estimator(Parameters{}, ray_count);
+
+  for (const double scale : {1.0, 10.0})
+  {
+    const Pose truth = beforeSlantedWall(scale);
+    const Polygon room = roomWithBentWall(bend_m, scale);
+    std::mt19937_64 engine(3);
+    std::normal_distribution<double> noise(0.0, range_noise_m);
+
+    const Eigen::Array3d ratios = errorOverPrediction(truth, 500, [&]
+    {
+      std::vector<double> scan =
+        scanWithFieldOfView(truth, room, ray_count, slanted_wall_view_rad);
+      addNoise(scan, noise, engine);
+      return estimator.solve(scan, {room}, truth, truth);
+    });
+
+    expectWithin(ratios, 0.85, 1.15);
+  }
+}
+
 /** @brief The covariance of a match against another scan agrees with the
  * errors when both scans miss half of their rays. */
 TEST(Solve, GivesCovarianceThatAgreesWithErrorsAgainstScanWithGaps)

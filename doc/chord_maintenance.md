@@ -658,10 +658,26 @@ The covariance is then right when one common depth is the only error of the map.
 ### When there is no covariance
 
 - The limit is zero or infinite. The last stage does not run then either.
-- The matrix `J'J` or the matrix `A` has no inverse, because the rays within the limit do not fix the pose.
-- `1 - h_i` of a ray is below the square root of the precision of a double, about 1.5e-8. Such a ray alone fixes a direction. Its range difference is zero whatever its noise is, and rounding hides what is left. This also covers three rays that fix the pose, because each of them has the leverage 1 (derived). A covariance therefore needs at least four rays, and at least five when the depth of the walls is solved.
+- The rays within the limit do not fix the pose. The code reduces the matrix `J'J` by elimination with full pivoting. A result has no covariance when the least pivot is at most 1.5e-8 times the greatest one, with the heading in the unit that is explained below, or when the matrix `A` has no inverse.
+- `1 - h_i` of a ray is below 1.5e-8. Such a ray alone fixes a direction. Its range difference is zero whatever its noise is, and rounding hides what is left. This also covers three rays that fix the pose, because each of them has the leverage 1 (derived). A covariance therefore needs at least four rays, and at least five when the depth of the walls is solved.
 
 A second ray can fix the direction too, but only weakly. The leverage of the first ray is then near 1 and not 1, and the result has a covariance. It rests on almost one range difference, so a single one can be far off (derived, not measured).
+
+Both limits are the constant `least_rest`, the square root of the precision of a double. The rounding error of a pivot can be as large as that precision times the greatest pivot, and the one of `1 - h_i` as large as the precision. Of a share below the square root of the precision, less than half of the digits can then be right (derived).
+
+The pivots of x and y have no unit, and the pivot of the heading is in square metres. It grows with the square of the ranges. Before the test, the code therefore gives the heading the unit in which its entry of `J'J` is the mean of the entries of x and y. The size of the room then does not change the share. The entries of x and y keep one common unit. A wall along the x axis leaves nothing but rounding in the entry of x. A unit of its own would make that rounding as large as the other entries, and the match would get a covariance.
+
+Release 1.0.0 compared the least pivot of `J'J` itself with the default limit of Eigen, about 7e-16. The rounding of the sums in `J'J` is larger than that. When all rays met one straight wall, some matches therefore got a covariance made of rounding. The table shows the matches of [the tables with a narrow view](#narrow-matches-against-a-map) without the present limit. All shares are measured, in the unit of the present test.
+
+| Matches with a covariance | Least pivot over the greatest one |
+| --- | --- |
+| Impossible covariances, with a negative variance or a correlation above 1 | At most 7.0e-14 |
+| Covariances that a Cholesky factorisation refuses | At most 9.4e-11 |
+| All matches with 180 and 360 degrees against a map, and with 90 degrees against an earlier scan | At least 4.6e-5 |
+
+The present limit takes the covariance from 670 of 18001 matches with 90 degrees, from 326 of 9669 with 120 degrees and from 177 of 9952 with 150 degrees. When no ray is missing at random, none of the matches with 180 degrees or more loses it. When the last stage solves the depth of the walls, 205 of 4512 matches with 90 degrees lose it, and none with 180 and 360 degrees (all measured).
+
+Of these 1173 matches without a depth, 40 had a share above 9.4e-11. The rays fixed their pose weakly, and rounding had changed their variances by 0.5 % at most (measured against sums with more digits). The limit costs them a covariance that was right to that precision. A test of the result instead of the pivots would drop only the 95 impossible covariances. The other 1078 would stay (derived).
 
 ### How well the covariance predicts the errors
 
@@ -686,7 +702,7 @@ The error ratio divides each error by the deviation that the covariance of its o
 - In scan matching the covariance can be wrong in both directions. At a range noise of 0.03 to 0.10 m it is too large. The errors that it predicts in x and y are then 13 to 24 % above the real ones. With the jumps as walls it is about 5 %, over 0.01 to 0.10 m. At 0.01 m it is too small, with ratios of 1.06 to 1.10. At 0.20 m it is too small in x and y, with 1.09, and too large in the heading (all derived from measured ratios). The cause has not been looked for.
 - Against a right map, the covariance of the heading is too large by about 15 %. The jumps of the virtual scan are the likely cause. A ray that passes the end of a wall holds the heading more firmly than the slopes say (inferred). Matches in rooms without any jump would settle it.
 - Against a wrong map the covariance is far too small, for two reasons (derived). All rays on one wall share the error of that wall, and the covariance counts them as independent. The match also takes up the part of the error of the map that looks like a shift or a turn. No form that sees only the range differences can find that part.
-- 103 of the 4984 matches with about 10 rays left had no covariance.
+- 109 of the 4984 matches with about 10 rays left had no covariance (measured with this version).
 
 ## The worst matches against a wrong map
 
@@ -1249,7 +1265,7 @@ The table has a range noise of 0.03 m and 9969 matches for each row. The errors 
 | 120 degrees | 5.9 and 278 mm | 0.95, 0.99 and 1.01 | 6.29 % | 83.9 % | 0.44 % | 36.8 % |
 | 90 degrees | 8.0 and 338 mm | 0.95, 0.94 and 1.01 | 12.39 % | 71.9 % | 0.91 % | 41.7 % |
 
-With 90 degrees and a range noise of 0.03 m, 962 of the 9969 matches had no covariance. Another 5 had a covariance with a negative variance, and at 0.10 m it was 4 (measured). The code does not check for such a variance.
+At a range noise of 0.03 m, 1301 of the 9969 matches had no covariance with 90 degrees, 626 with 120 degrees, 194 with 150 degrees and 2 with 180 degrees. From 210 degrees on, each match had one. At 0.10 m and 90 degrees it was 1306 (all measured). [When there is no covariance](#when-there-is-no-covariance) gives the rule.
 
 ### The number of equations of a stage
 
@@ -1601,7 +1617,8 @@ The tests check what a caller sees, through the public headers and the running n
 | The limit on the jumps after the depth, in a room with pilasters 0.08 m deep | The true pose, one step away from 36 starts that lie 2 mm around it | A tenth of that distance in the mean. It was 0.031 of it, and 0.389 with the slopes from before the depth lowered the limit (both measured with this version) |
 | No depth | None when the reference knows one wall or one corner only, over 50 noisy draws | none |
 | The covariance | The RMS error of many noisy scans over the RMS deviation that the covariances give | 0.85 to 1.15, and 0.75 to 1.3 with half of the rays missing in both scans |
-| No covariance | None when one ray alone fixes a direction, and none from three rays | none |
+| The covariance in front of two walls that are nearly in line, in a room and in one ten times as large | The same ratio | 0.85 to 1.15 |
+| No covariance | None when one ray alone fixes a direction, none from three rays, and none from 100 noisy scans of one straight wall of a map, at a slant to the axes and along one | none |
 | Three earlier scans | The error against one of them, over 200 noisy draws. The derived ratio is 0.82. | 0.9 of that error |
 | The noise of the ring on a straight wall | The noise that is left after a mean over the rays of one window, from the first rule of [the window](#how-wide-the-window-is) | Three deviations of the sample |
 | The end-points of a ring at corners and jumps | The end-points as the scan gave them | `limit_deviations` deviations of the noise, and a tenth more for the reading of the noise |

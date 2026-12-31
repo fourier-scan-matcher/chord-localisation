@@ -801,6 +801,11 @@ std::ptrdiff_t SchedulePass::nearestOfBest(
  * @details It returns `inverse(A) * B * inverse(A)'`, which the page
  * `doc/chord_maintenance.md` derives. It returns nothing when the rays
  * within the limit do not fix the pose or one ray alone fixes a direction.
+ * Both tests compare a share with `least_rest`, below which rounding can have
+ * taken more than half of the digits. The first share is the least pivot of
+ * the fit matrix over the greatest one. Before it is taken, the heading gets a
+ * unit that makes its entry the mean of those of x and y, so that the size of
+ * the room does not change the share.
  */
 template <int Count>
 std::optional<Eigen::Matrix3d> SchedulePass::covariance(
@@ -808,12 +813,18 @@ std::optional<Eigen::Matrix3d> SchedulePass::covariance(
 {
   using Matrix = Eigen::Matrix<double, Count, Count>;
   using Row = Eigen::Matrix<double, Count, 1>;
-  const Eigen::FullPivLU<Matrix> fit(fit_matrix);
-  if (!fit.isInvertible())
+  const double least_rest =
+    std::sqrt(std::numeric_limits<double>::epsilon());
+  Row units = Row::Constant(std::sqrt(fit_matrix(2, 2)));
+  units[2] = std::sqrt(fit_matrix.diagonal().template head<2>().mean());
+  const Matrix in_one_unit =
+    units.asDiagonal() * fit_matrix * units.asDiagonal();
+  if (!Eigen::FullPivLU<Matrix>(in_one_unit).setThreshold(least_rest)
+    .isInvertible())
   {
     return std::nullopt;
   }
-  const Matrix fit_inverse = fit.inverse();
+  const Matrix fit_inverse = fit_matrix.fullPivLu().inverse();
   std::ranges::transform(scan_, estimate_.scan, trial_scan_.begin(),
     [](double range, double virtual_range)
     {
@@ -835,8 +846,6 @@ std::optional<Eigen::Matrix3d> SchedulePass::covariance(
     return row;
   };
 
-  const double least_rest =
-    std::sqrt(std::numeric_limits<double>::epsilon());
   Matrix bread = Matrix::Zero();
   Matrix meat = Matrix::Zero();
   for (std::size_t ray = 0; ray < scan_.size(); ++ray)

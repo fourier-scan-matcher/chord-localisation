@@ -109,6 +109,12 @@ Forthcoming
   scan is now a corner of a ring with a gap, so ``isInside`` leaves out the
   blind sector. A match against several rings uses the new function
   ``isInsideOneOfSeveral``, which closes each gap with a straight edge.
+* Gives a match against a map no covariance when its rays do not fix the pose,
+  for example when all of them meet one straight wall. Before, rounding let some
+  of these matches have a covariance, and a few of those had a negative
+  variance. More matches now have no covariance when the sensor sees 150 degrees
+  or less. The node publishes the squares of ``xy_bound`` and ``t_bound`` for
+  them when ``covariance_source`` is ``match``. No pose changes.
 
 1.0.0 (2026-12-28)
 ------------------
