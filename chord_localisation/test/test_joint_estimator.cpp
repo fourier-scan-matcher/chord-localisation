@@ -1371,6 +1371,39 @@ TEST(Solve, CutsJumpsByLimitLeftAfterDepth)
     largest_share * shift_m);
 }
 
+/** @brief The last stage takes the effect of the depth on each ray at the pose
+ * that it has reached, and the expected values are the true pose and the depth
+ * by which the test moves the drawn walls. */
+TEST(Solve, FollowsEffectOfDepthFromStepToStep)
+{
+  Parameters parameters;
+  parameters.steps_per_stage = 0;
+  parameters.last_stage_tolerance = 0.0;
+  const double depth_m = 0.02;
+  const double shift_m = 0.05;
+  const double turn_rad = 0.05;
+  const double tolerance_m = 1e-4;
+  const std::size_t start_count = 24;
+  const Pose truth{2.6, 1.9, 0.4};
+  Reference reference{roomWithWallsInwards(depth_m)};
+  reference.depth_bound_m = depth_bound_m;
+  JointEstimator estimator(parameters, ray_count);
+
+  for (std::size_t i = 0; i < start_count; ++i)
+  {
+    const double bearing = static_cast<double>(i) * raySpacing(start_count);
+    const Pose start{truth.x + shift_m * std::cos(bearing),
+      truth.y + shift_m * std::sin(bearing),
+      truth.heading + (i % 2 == 0 ? turn_rad : -turn_rad)};
+    const Estimate estimate =
+      estimator.solve(cleanScan(truth), reference, start, start);
+    ASSERT_TRUE(estimate.depth_m) << "start " << i;
+    EXPECT_LT(positionDifference(estimate.pose, truth), tolerance_m)
+      << "start " << i;
+    EXPECT_NEAR(*estimate.depth_m, depth_m, tolerance_m) << "start " << i;
+  }
+}
+
 /** @brief The depth of a result stays within the bound when the walls lie twice
  * as deep as the bound allows. */
 TEST(Solve, KeepsDepthWithinBound)
