@@ -2,13 +2,13 @@
 
 This page is for the people who change the code. It gives the reasons and the numbers behind the code, the settings and the tests. [How CHORD works](chord.md) explains the method first, and this page uses its words. [The README](../README.md) says how to build and run the package.
 
-Each figure has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. With these rules, 24 simulated drives of 100 to 500 m with 3600 rays had the same errors, at a range noise of 0.01, 0.03 and 0.10 m (measured with this version). "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. The parts on sensors that do not see a whole turn, and on when a scan can become the keyframe, describe rules that release 1.0.0 does not have. Their figures come from a development version with these rules, and "this version" stands for that one there. It did not yet have the settled limit, the moved end-points of the ring, the fitted walls of a grid and the correction for the motion during a scan. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
+Each figure has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. With these rules, 24 simulated drives of 100 to 500 m with 3600 rays had the same errors, at a range noise of 0.01, 0.03 and 0.10 m (measured with this version). "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. The parts on sensors that do not see a whole turn, and on when a scan can become the keyframe, describe rules that release 1.0.0 does not have. Their figures come from a development version with these rules, and "this version" stands for that one there. It did not yet have the settled limit, the fitted walls of a grid and the correction for the motion during a scan. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
 
 ## How the figures were made
 
 Most figures come from simulated matches whose true pose is known. This part says how a match was drawn, so that a reader can judge the figures and draw such matches again.
 
-Most figures of this page were measured with release 1.0.0, and nobody has measured them again. The matching code has changed since then in six places. These are the cast, the walls of an occupancy grid, the depth of these walls, the limit of the last stage, the ring of an earlier scan, and the rules for sensors that do not see a whole turn. A figure that was measured with this version says so where it stands.
+Most figures of this page were measured with release 1.0.0, and nobody has measured them again. The matching code has changed since then in five places. These are the cast, the walls of an occupancy grid, the depth of these walls, the limit of the last stage, and the rules for sensors that do not see a whole turn. A figure that was measured with this version says so where it stands.
 
 ### The simulated matches
 
@@ -477,83 +477,13 @@ The next table gives the errors with missing rays, at a range noise of 0.03 m an
 | 10 % in one block | 2.5 and 19, 0.06 % | 4.9 and 77, 0.48 % |
 | 25 % in one block | 3.0 and 24, 0.02 % | 6.6 and 162, 2.29 % |
 
-## The noise of the ring
-
-Before the end-points of an earlier scan become its ring, the code moves them onto straight walls that fit their neighbours. Each end-point moves along its ray only. So the order of the end-points and the numbers of the gaps and the jumps stay the same.
-
-### Why the end-points move
-
-The noise of the ring was the main error of the odometry on simulated drives. On 12 drives of 50 m with 3600 rays, a ring without noise lowered the median position error over 20 m of path. It fell to 0.35, 0.22 and 0.10 of that of release 1.0.0, at a range noise of 0.01, 0.03 and 0.10 m (measured on a development version).
-
-Take a wall that the rays meet squarely at the range r, with the angle d between two rays. Two neighbouring end-points lie `r * d` apart. Noise of the deviation s on each range tilts the edge between them by a slope with the deviation (derived)
-
-```
-sqrt(2) * s / (r * d)
-```
-
-At 3600 rays, 5 m and a noise of 0.01 m this slope is 1.6, and at 360 rays it is 0.16 (derived). With a slope above 1 the ring is a zigzag. A ray that comes from another place then stops at the first fold, and the virtual scan jumps from ray to ray.
-
-### How wide the window is
-
-A line through the end-points of several rays is less tilted by the noise than an edge between two of them. The code takes the end-points of a window of rays around each ray, and fits a line through them by least squares. The window grows from the ray alone to 3, 5, 9 and 17 rays and so on, and to half a turn at most. The end-point goes to the place where its ray meets the last line that the two rules below allow.
-
-Let V be the variance of the slope of the line for a noise of 1. For a window it is 1 over the sum of the squared distances of the end-points from their mean, across the ray. For the ray alone it is `2 / (r * d)^2`, which is that of the edge to the next ray (derived).
-
-The first rule says when the window is wide enough. It stops growing when
-
-```
-s^2 * V <= 1 + t^2
-```
-
-Here V belongs to the window so far, and t is the slope of the line of the next wider one. The rule compares two lengths. For one unit across the ray, the wall is the vector (1, t), and its squared length is `1 + t^2`. Noise at one deviation adds a vector along the ray with the squared length `s^2 * V`. When the two are equally long, their sum halves the angle between them. Let a be the angle whose tangent is t. The wall then lies `90 - a` degrees from the ray for one sign of the noise, and `90 + a` degrees for the other. The noise tilts it by half of that (derived):
-
-```
-(90 - a) / 2 = 45 - a / 2
-(90 + a) / 2 = 45 + a / 2
-```
-
-The mean of the two is 45 degrees, which is half a right angle, whatever the slant of the wall is (derived). So the window grows until the noise tilts the wall by less than that in the mean of both signs, at one deviation.
-
-With few rays the first rule leaves most end-points alone. For example, 360 rays meet a wall at 5 m squarely. Their end-points stay where they are up to a noise of 0.06 m (derived).
-
-The second rule says when the window is too wide. The range that the new line gives has to agree with the range of each narrower window, or the code keeps the window before. Let q be the variance of the range at the ray for a noise of 1. The two ranges agree when they differ by at most
-
-```
-limit_deviations * s * sqrt(q_narrow - q_wide)
-```
-
-The root is the deviation of their difference. On a straight wall both ranges are right in the mean. The range of the wider window is the best linear estimate from its rays. The narrower one uses a part of the same rays. The difference of the two is then uncorrelated with the best estimate. The variance of the difference is therefore the difference of the two variances (derived). When a corner or a jump lies in the window, the two ranges disagree by more than that.
-
-- The noise s comes from the second differences of the scan, as in [the rule for a jump](#the-rule-for-a-jump-of-an-earlier-scan). The jumps themselves come from the ranges as the scan gave them.
-- A window with fewer than three measured rays decides nothing, and the code goes on to the next wider one. A line through two end-points passes exactly through both, so rounding would decide both rules. Without this condition, the end-points beside a missing ray had an RMS error of 27.3 mm at 3600 rays and a noise of 0.03 m. With it they had 11.5 mm (measured on a development version).
-- The line is fitted to the end-points and not to inverse ranges. The mean of an inverse range is too large by the factor `1 + s^2 / r^2` (derived), and this would move all walls the same way.
-- The "one deviation" of the first rule does not follow from the derivation. It was chosen after a trial. The trial had steps between keyframes in worlds that were made from occupancy grids. The factors were 0.7, 1, 2 and 4. At a noise of 0.01 m the errors were 0.97, 0.98, 1.03 and 1.14 times those of release 1.0.0. At 0.03 m it was 0.87, 0.87, 0.94 and 1.04 (measured on a development version).
-
-The next table gives what the moved end-points do to the odometry. It holds the median position error over 20 m of path, as a share of that of release 1.0.0 (measured on a development version). The simulated scans have 3600 rays.
-
-| Data | Noise of 0.01 m | 0.03 m | 0.10 m |
-| --- | --- | --- | --- |
-| 12 simulated drives between walls that are polygons | 0.55 | 0.33 | 0.21 |
-| 30 simulated drives in worlds made from occupancy grids | 1.00 | 0.91 | 0.77 |
-
-On recordings of two moving trucks the share was 1.01 and 1.05 (measured on a development version).
-
-The node makes the ring again for each match. At 3600 rays this takes 0.76 ms, against 0.24 ms with release 1.0.0, on a machine with other work. In another run it took 0.33 ms at 3600 rays and 1.07 ms at 9000 (measured on development versions).
-
-### What the ring loses
-
-- A corner is rounded. In the mean of 400 scans, the worst end-point at an inner corner lay up to 0.5 deviations of the noise off. At an outer corner and at the end of a step of 0.10 m it was up to 0.6 deviations (measured on a development version, at 360, 3600 and 9000 rays and a noise of 0.03 and 0.10 m).
-- A thin thing close to a wall is pulled towards it. Take 3600 rays, a noise of 0.03 m, and a thing that only one ray meets. At 0.12 m in front of a wall its end-point moved by 67 mm. At 0.30 m in front of the wall it moved by 1 mm or less (measured on a development version).
-- A scan without noise keeps its end-points in a room. Among many thin things it does not, because the code reads a noise from the scan that is not there. [Many thin things and few rays](#many-thin-things-and-few-rays) gives the figures.
-- A sparse scan with little noise is smoothed further than its noise allows. The code reads the noise from neighbouring measured rays, and when these lie far apart, the shape of the room enters the reading. Take 360 rays of which 80 % are missing at random, and a range noise of 5 mm. The 95th percentile of the position error was then 9.4 mm, against 5.9 mm with the end-points as the scan gave them. The medians were 2.67 and 2.61 mm (measured with this version, 150 matches).
-
 ## The jumps of an earlier scan
 
 The ring of an earlier scan joins the end-points of neighbouring rays. Where the scan jumped from a near wall to a far one, the edge between the two end-points is no wall. The function `scanToReference` marks such an edge as a jump.
 
 ### The rule for a jump of an earlier scan
 
-The code takes the ranges as the scan gave them, before any end-point moves. It leaves the missing rays out first. For each measured ray i it takes the change of the range from the measured ray before it. The edge between the two is a jump when
+The code leaves the missing rays out first. For each measured ray i it takes the change of the range from the measured ray before it. The edge between the two is a jump when
 
 ```
 |r_i - r_(i-1)| > limit + beside
@@ -595,7 +525,7 @@ The table compares the two values on single matches against a scan. A negative d
 
 The default was chosen earlier by a rule that was written down before the comparison ran. Of twelve comparisons on fresh simulated matches and drives, `unseen` won five and `walls` won none (measured on a development version).
 
-With the ring of this version, `unseen` gains less. In one simulated case, the RMS position error with the jumps unseen was 0.90 of that with the jumps as walls. With the end-points as the scan gave them it was 0.82 (measured on a development version).
+In one simulated case, the RMS position error with the jumps unseen was 0.82 of that with the jumps as walls (measured on a development version).
 
 ### Limits of the treatment
 
@@ -1531,7 +1461,7 @@ The struct `Parameters` holds all settings of a match. The node has a parameter 
 | `ridge` | 1e-12 | What is added to the diagonal of the linear system. | It keeps the system solvable, and is too small to move a result that the rays fix. |
 | `step_epsilon_xy_m` | 1e-3 m | A stage ends at a shorter step, if the turn is small too. | The last stage takes the shorter steps. |
 | `step_epsilon_heading_rad` | 1e-4 rad | A stage ends at a smaller turn, if the step is short too. | The same. |
-| `limit_deviations` | 4 | The limit on a range difference in robust deviations, wherever the code needs one. It also says when two headings fit equally well, when an edge is a jump, and when an end-point of a ring agrees with a straight wall. | Trial below. |
+| `limit_deviations` | 4 | The limit on a range difference in robust deviations, wherever the code needs one. It also says when two headings fit equally well and when an edge is a jump. | Trial below. |
 | `far_rays_below_harmonic` | 16 | The first stage in which a ray beyond the limit does not steer the step. | See [rays beyond the limit](#rays-beyond-the-limit). |
 | `widest_bridge_rad` | 0.09 rad | The widest angle between two measured rays that is bridged. | See [missing rays and bridges](#missing-rays-and-bridges). |
 | `bridges_below_harmonic` | 32 | The first stage without bridges. | The same. |
@@ -1604,7 +1534,6 @@ The tests check what a caller sees, through the public headers and the running n
 | The outline of a slanted wall | The line that marked the cells of the grid | Half a cell beside the line, and one cell at each end |
 | The line of a wall and the place where two walls meet | The line of least squares through the middles of the cells, computed by the test | 1e-9 cells |
 | The middles of the free cells of 300 random grids and 9 drawn ones | All lie inside, and no edge parts two that share a side | none |
-| The noise of a keyframe's end-point beside a missing ray | The variance of a line through the four end-points of the narrowest window that decides there | 0.257 of the variance of a range (derived). The largest share over 2000 draws was 0.186 (measured) |
 | A match without noise | The pose at which the scan was cast | 1 mm and 0.0001 rad, the step at which a stage ends |
 | A match of two narrow scans, with 180, 120 and 90 degrees, and one that starts beyond the blind sector | The pose at which the scan was cast | The same |
 | The search for the heading in rooms that look the same after a turn | The initial heading, which a match without any step returns | 1e-12 rad |
@@ -1620,9 +1549,6 @@ The tests check what a caller sees, through the public headers and the running n
 | The covariance in front of two walls that are nearly in line, in a room and in one ten times as large | The same ratio | 0.85 to 1.15 |
 | No covariance | None when one ray alone fixes a direction, none from three rays, and none from 100 noisy scans of one straight wall of a map, at a slant to the axes and along one | none |
 | Three earlier scans | The error against one of them, over 200 noisy draws. The derived ratio is 0.82. | 0.9 of that error |
-| The noise of the ring on a straight wall | The noise that is left after a mean over the rays of one window, from the first rule of [the window](#how-wide-the-window-is) | Three deviations of the sample |
-| The end-points of a ring at corners and jumps | The end-points as the scan gave them | `limit_deviations` deviations of the noise, and a tenth more for the reading of the noise |
-| The ring of a turned scan with missing rays | The turned ring | 1e-9 m |
 | A match that sees past the end of a wall | The mean error across the wall over 1000 noisy draws, which is 0. Without the jumps of the ring it is not. | Three standard errors |
 | The bounds, the restarts and the acceptance test | The bounds around the initial estimate, the order of the given poses, and the result with the least spread | 1e-12 for rounding |
 | The rules of the odometry | A matcher that returns its start or a fixed motion, so that each start is known | 1e-9 m and 1e-12 rad for rounding |

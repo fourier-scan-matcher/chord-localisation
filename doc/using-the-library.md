@@ -66,7 +66,7 @@ int main()
 }
 ```
 
-The program prints one line for each match, and both poses lie close to `truth`. The second match uses the ring of the earlier scan as its reference and the pose of that scan as its initial estimate. `scanToReference` makes this ring from the end-points of the scan. Where the noise would bend the ring too much, it first moves the end-points onto straight walls, see [An earlier scan](chord.md#an-earlier-scan).
+The program prints one line for each match, and both poses lie close to `truth`. The second match uses the ring of the earlier scan as its reference and the pose of that scan as its initial estimate. `scanToReference` makes this ring from the end-points of the scan. [An earlier scan](chord.md#an-earlier-scan) says which edges of the ring are no walls.
 
 ## What goes in
 

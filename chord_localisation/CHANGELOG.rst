@@ -50,14 +50,6 @@ Changelog for package chord_localisation
   falls no further. Fewer matches end at a wrong place when 35 % of the rays or
   more meet things that the map lacks. In a long corridor with 15 to 30 % of
   such rays, more matches do, by up to 1 in 100.
-* Moves the end-points of a scan that becomes a keyframe onto straight walls
-  that fit their neighbours, before they become the ring that later scans are
-  matched against. This lowers the noise of the ring for scanners with many
-  rays. It makes odometry mode much worse among many thin things, such as the
-  trunks of a forest, at 720 rays to a turn or fewer. In a simulated forest with
-  720 rays, 91 % of the matches ended 50 mm or more off, against 31 % with
-  release 1.0.0. The rule for the limit of the last stage has a part in this.
-  The page ``doc/troubleshooting.md`` says what helps.
 * Rewrites the comments of ``params_odometry.yaml`` and
   ``params_amelioration.yaml`` in plain words. Each comment says what the
   setting does and gives an example with numbers. No value changes.

@@ -27,7 +27,6 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -61,9 +60,6 @@ constexpr std::size_t rays_of_a_jump = 4;
 /** @brief The deviation of the second difference of three ranges with
  * independent noise, in deviations of one range. */
 const double second_difference_deviations = std::sqrt(6.0);
-
-/** @brief The fewest end-points that say how well a straight wall fits them. */
-constexpr double least_wall_rays = 3.0;
 
 /** @brief How far the span of an edge is widened at both ends, in rays. It
  * covers the error of the bearings for scans of up to 3e5 rays. */
@@ -300,157 +296,6 @@ double noiseDeviation(std::span<const double> measured)
     static_cast<std::ptrdiff_t>(count / 2);
   std::ranges::nth_element(second_differences, middle);
   return median_to_deviation * *middle / second_difference_deviations;
-}
-
-/** @brief The sums over the end-points of the rays before one ray, in the
- * frame of the sensor. */
-struct PointSums
-{
-  double count;
-  double x;
-  double y;
-  double xx;
-  double xy;
-  double yy;
-};
-
-/** @brief A straight wall that was fitted around a ray. */
-struct FittedWall
-{
-  /** @brief The range at which the ray meets the wall. */
-  double range;
-  /** @brief The variance of that range, in variances of one range. */
-  double range_variance;
-  /** @brief The slope of the wall against the normal of the ray. */
-  double tilt;
-  /** @brief The variance of the tilt over that of one range, in 1/m^2. */
-  double tilt_variance;
-};
-
-/** @brief Returns the sums before every ray of two turns of a scan. */
-std::vector<PointSums> pointSums(std::span<const double> ranges)
-{
-  const std::vector<Point>& directions = rayDirections(ranges.size());
-  std::vector<PointSums> sums{{}};
-  sums.reserve(2 * ranges.size() + 1);
-  for (std::size_t i = 0; i < 2 * ranges.size(); ++i)
-  {
-    const std::size_t ray = i % ranges.size();
-    const bool counts = !isMissing(ranges[ray]);
-    const double range = counts ? ranges[ray] : 0.0;
-    const double x = range * directions[ray].x;
-    const double y = range * directions[ray].y;
-    const PointSums& last = sums.back();
-    sums.push_back({last.count + (counts ? 1.0 : 0.0), last.x + x, last.y + y,
-      last.xx + x * x, last.xy + x * y, last.yy + y * y});
-  }
-  return sums;
-}
-
-/** @brief Returns the wall that fits the end-points between two places of the
- * sums, as a ray sees it. The fit is a regression of their distance along the
- * ray on their distance to its left. */
-std::optional<FittedWall> fittedWall(const PointSums& before,
-  const PointSums& after, const Point& direction)
-{
-  const double count = after.count - before.count;
-  const double x = (after.x - before.x) / count;
-  const double y = (after.y - before.y) / count;
-  const double xx = (after.xx - before.xx) / count - x * x;
-  const double xy = (after.xy - before.xy) / count - x * y;
-  const double yy = (after.yy - before.yy) / count - y * y;
-  const double along = x * direction.x + y * direction.y;
-  const double left = y * direction.x - x * direction.y;
-  const double left_left = yy * direction.x * direction.x -
-    2.0 * xy * direction.x * direction.y + xx * direction.y * direction.y;
-  const double along_left = (yy - xx) * direction.x * direction.y +
-    xy * (direction.x * direction.x - direction.y * direction.y);
-  const double tilt = along_left / left_left;
-  const double range = along - tilt * left;
-  if (!(left_left > 0.0 && range > 0.0))
-  {
-    return std::nullopt;
-  }
-  return FittedWall{range, (1.0 + left * left / left_left) / count, tilt,
-    1.0 / (count * left_left)};
-}
-
-/**
- * @brief Returns a scan with the noise of its ranges lowered, where the ends
- * of neighbouring rays agree with a straight wall.
- *
- * @details The window of rays around a ray doubles until the noise tilts its
- * wall by less than half a right angle, taken at one deviation and in the mean
- * of both signs, or until its range disagrees with that of a narrower window by
- * more than `limit_deviations` deviations of their difference. A window with
- * fewer than `least_wall_rays` measured rays decides nothing, because its wall
- * goes through its end-points. The widest window spans half a turn, since no
- * straight wall spans more. The page `doc/chord_maintenance.md` derives both
- * rules.
- */
-std::vector<double> smoothedRanges(std::span<const double> ranges,
-  double limit_deviations)
-{
-  std::vector<double> smoothed(ranges.begin(), ranges.end());
-  std::vector<double> measured;
-  std::ranges::copy_if(ranges, std::back_inserter(measured),
-    [](double range) { return !isMissing(range); });
-  if (measured.empty())
-  {
-    return smoothed;
-  }
-  const std::size_t ray_count = ranges.size();
-  const double spacing_rad = turn_rad / static_cast<double>(ray_count);
-  const double deviation_m = noiseDeviation(measured);
-  const double limit_m = limit_deviations * deviation_m;
-  const std::vector<Point>& directions = rayDirections(ray_count);
-  const std::vector<PointSums> sums = pointSums(ranges);
-
-  std::vector<FittedWall> narrower;
-  for (std::size_t ray = 0; ray < ray_count; ++ray)
-  {
-    if (isMissing(ranges[ray]))
-    {
-      continue;
-    }
-    const double edge_m = spacing_rad * ranges[ray];
-    narrower.assign(1, {ranges[ray], 1.0, 0.0,
-      change_deviations * change_deviations / (edge_m * edge_m)});
-    for (std::size_t reach = 1; 4 * reach < ray_count; reach *= 2)
-    {
-      const std::size_t first =
-        ray < reach ? ray + ray_count - reach : ray - reach;
-      const PointSums& before = sums[first];
-      const PointSums& after = sums[first + 2 * reach + 1];
-      if (after.count - before.count < least_wall_rays)
-      {
-        continue;
-      }
-      const std::optional<FittedWall> wall =
-        fittedWall(before, after, directions[ray]);
-      if (!wall)
-      {
-        break;
-      }
-      const double tilt_variance =
-        deviation_m * deviation_m * narrower.back().tilt_variance;
-      const bool is_wide_enough =
-        tilt_variance <= 1.0 + wall->tilt * wall->tilt;
-      const bool agrees = std::ranges::all_of(narrower,
-        [&](const FittedWall& other)
-        {
-          return std::abs(wall->range - other.range) <= limit_m * std::sqrt(
-            std::max(other.range_variance - wall->range_variance, 0.0));
-        });
-      if (is_wide_enough || !agrees)
-      {
-        break;
-      }
-      narrower.push_back(*wall);
-    }
-    smoothed[ray] = narrower.back().range;
-  }
-  return smoothed;
 }
 
 /**
@@ -749,8 +594,7 @@ Polygon scanToPolygon(std::span<const double> ranges, const Pose& pose)
 Reference scanToReference(std::span<const double> ranges, const Pose& pose,
   const Parameters& parameters)
 {
-  const Polygon end_points = scanToPolygon(
-    smoothedRanges(ranges, parameters.limit_deviations), pose);
+  const Polygon end_points = scanToPolygon(ranges, pose);
   const std::vector<std::size_t> jumps =
     jumpsOf(ranges, parameters.limit_deviations);
   Reference reference{};

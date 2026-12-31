@@ -2,7 +2,7 @@
 
 Many lidars do not see a whole turn. The robot hides some directions, or the sensor covers only 270 degrees by design. This page says how well each mode of the node works with such a sensor and what limits it. It also says what the node does with the part that the sensor does not see. [How CHORD works](chord.md) explains the method. [Maintaining CHORD](chord_maintenance.md#sensors-that-do-not-see-a-whole-turn) gives the full tables and the derivations.
 
-Each statement on this page says where it comes from. "Measured" means that it was measured in simulation, unless the text names a truck. The measurements are of a development version, unless the text names release 1.0.0, and "this version" stands for that development version in the figures. It had the rules for sensors with a narrow view. It did not yet have the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The part [Repeated with the finished version](#repeated-with-the-finished-version) gives the figures that were measured again. "Derived" means that it follows by arithmetic or algebra. "Read from the code" means that nobody has measured it. No sensor with a narrow field of view has been on a robot in these tests. In its place, [the scans of two trucks](#scans-of-a-real-scanner-cut-to-a-narrow-view) were cut to a narrow view.
+Each statement on this page says where it comes from. "Measured" means that it was measured in simulation, unless the text names a truck. The measurements are of a development version, unless the text names release 1.0.0, and "this version" stands for that development version in the figures. It had the rules for sensors with a narrow view. It did not yet have the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The part [Repeated with the finished version](#repeated-with-the-finished-version) gives the figures that were measured again. "Derived" means that it follows by arithmetic or algebra. "Read from the code" means that nobody has measured it. No sensor with a narrow field of view has been on a robot in these tests. In its place, [the scans of two trucks](#scans-of-a-real-scanner-cut-to-a-narrow-view) were cut to a narrow view.
 
 ## What to expect
 
@@ -57,7 +57,7 @@ Four fields of view ran again with the version that this page belongs to, on the
 
 The error over 5 m is smaller at each of these views, and fewer drives are lost at the largest noise.
 
-A sensor that something covers for one scan loses its path more often with the finished version than with the development version. The sensor saw 270 or 200 degrees, and 5 of its rays were left in the covered scan. Of 5184 drives, 1409 ended more than 0.1 m off, and 1278 with the development version. That is 2.5 points more, with two standard errors of 1.3 points (measured). The cause is the way in which the end-points of the keyframe are moved onto straight walls. Without that step, 1265 of the drives were lost (measured). Why the step does harm here has not been measured.
+A sensor that something covers for one scan loses its path about as often with the finished version as with the development version. The sensor saw 270 or 200 degrees, and 5 of its rays were left in the covered scan. Of 5184 drives, 1265 ended more than 0.1 m off, and 1278 with the development version (measured).
 
 ## Scans of a real scanner cut to a narrow view
 

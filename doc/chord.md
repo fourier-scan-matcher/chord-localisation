@@ -186,8 +186,6 @@ The scanner has to see walls on more than one side for this. In front of a singl
 
 To match against an earlier scan, CHORD joins its end-points in order into a ring, and the ring takes the place of the map. The result then says how far the scanner has moved since that scan. In the example, take a second scan with fresh noise at the initial estimate as the earlier scan. The match against it ends 6.0 mm and 0.0006 rad from the truth (measured). This is a larger error than against the map, because both scans have noise.
 
-The noise of the earlier scan bends the ring. With many rays, neighbouring end-points can lie closer together than the noise is large, and the ring then turns into a zigzag. For example, take a scan with 3600 rays and a wall at 5 m. Neighbouring end-points lie 9 mm apart on that wall, and a range noise of 10 mm moves each of them by about as much (derived). So CHORD first compares each end-point with its neighbours. When they lie on one straight wall to within the noise, the end-point moves along its ray onto that wall. CHORD uses no more neighbours than it needs to stop the zigzag. It reads the noise from the earlier scan itself. In a place with many thin things this reading can be far too large, and [What CHORD does not do](#what-chord-does-not-do) says what happens then.
-
 Two kinds of edges in the ring are no walls:
 
 - A gap is an edge across a wide run of missing rays. The earlier scan saw nothing there, so a gap in the ring stops no ray.
