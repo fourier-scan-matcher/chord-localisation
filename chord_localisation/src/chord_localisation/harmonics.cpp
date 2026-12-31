@@ -159,6 +159,85 @@ std::optional<WallSlope> slopeAtEndOfWall(const EndOfRun& ranges,
   return WallSlope{relative * wall_m, relative};
 }
 
+/** @brief Adds the slopes of a scan to slopes that are 0, as `limitedSlopes`
+ * describes them. With `all_known` no range may be infinite, and the loop then
+ * asks no ray whether it is. */
+template <bool all_known>
+void addSlopes(std::span<const double> ranges, double limit_m,
+  ScanSlopes& slopes)
+{
+  const std::size_t ray_count = ranges.size();
+  const double two_spacings_rad =
+    4.0 * std::numbers::pi / static_cast<double>(ray_count);
+  const double spacing_rad = 0.5 * two_spacings_rad;
+  const auto isKnown = [](double change)
+  {
+    return all_known || std::isfinite(change);
+  };
+  const auto sizeOf = [&](double change)
+  {
+    return isKnown(change) ? std::abs(change) : 0.0;
+  };
+
+  std::size_t ray_before = ray_count - 2;
+  std::size_t ray = ray_count - 1;
+  double before = ranges[ray] - ranges[ray_before];
+  double change = ranges[0] - ranges[ray];
+  for (std::size_t next = 0; next < ray_count; ++next)
+  {
+    const std::size_t after_next = next + 1 < ray_count ? next + 1 : 0;
+    const double after = ranges[after_next] - ranges[next];
+    if (isKnown(change))
+    {
+      const bool starts_run = !isKnown(before);
+      const bool ends_run = !isKnown(after);
+      const bool has_end_of_wall = starts_run != ends_run;
+      const std::optional<WallSlope> wall = !has_end_of_wall ? std::nullopt :
+        ends_run ?
+        slopeAtEndOfWall({ranges[ray_before], ranges[ray], ranges[next]},
+          spacing_rad, limit_m) :
+        slopeAtEndOfWall({ranges[after_next], ranges[next], ranges[ray]},
+          -spacing_rad, limit_m);
+      const double most = std::max({limit_m, sizeOf(before), sizeOf(after)});
+      const bool is_jump = !wall && std::abs(change) > most;
+      const double kept = is_jump ? std::copysign(most, change) : change;
+      const double relative = is_jump ?
+        kept / std::min(ranges[ray], ranges[next]) :
+        std::log(ranges[next] / ranges[ray]);
+      for (const auto& [side, beside] :
+        {std::pair(ray, before), std::pair(next, after)})
+      {
+        const bool is_only_change = !isKnown(beside);
+        if (is_only_change && wall)
+        {
+          slopes.range[side] = wall->range;
+          slopes.relative[side] = wall->relative;
+          continue;
+        }
+        if (is_only_change && is_jump)
+        {
+          continue;
+        }
+        const double angle_rad =
+          is_only_change ? spacing_rad : two_spacings_rad;
+        slopes.range[side] += kept / angle_rad;
+        slopes.relative[side] += relative / angle_rad;
+      }
+      if (!slopes.depth.empty())
+      {
+        const double tangent = 2.0 * relative / two_spacings_rad;
+        const double half_rate = 0.5 * std::sqrt(1.0 + tangent * tangent);
+        slopes.depth[ray] += half_rate;
+        slopes.depth[next] += half_rate;
+      }
+    }
+    before = change;
+    change = after;
+    ray_before = ray;
+    ray = next;
+  }
+}
+
 }  // namespace
 
 /** @brief The plan and the buffers of a transform. */
@@ -221,75 +300,17 @@ void HarmonicTransform::compute(std::span<const double> values,
 void limitedSlopes(std::span<const double> ranges, double limit_m,
   ScanSlopes& slopes)
 {
-  const std::size_t ray_count = ranges.size();
-  const double two_spacings_rad =
-    4.0 * std::numbers::pi / static_cast<double>(ray_count);
-  const double spacing_rad = 0.5 * two_spacings_rad;
-  const auto sizeOf = [](double change)
-  {
-    return std::isfinite(change) ? std::abs(change) : 0.0;
-  };
   std::ranges::fill(slopes.range, 0.0);
   std::ranges::fill(slopes.relative, 0.0);
   std::ranges::fill(slopes.depth, 0.0);
-
-  std::size_t ray_before = ray_count - 2;
-  std::size_t ray = ray_count - 1;
-  double before = ranges[ray] - ranges[ray_before];
-  double change = ranges[0] - ranges[ray];
-  for (std::size_t next = 0; next < ray_count; ++next)
+  const bool all_known = std::ranges::all_of(ranges,
+    [](double range) { return std::isfinite(range); });
+  if (all_known)
   {
-    const std::size_t after_next = next + 1 < ray_count ? next + 1 : 0;
-    const double after = ranges[after_next] - ranges[next];
-    if (std::isfinite(change))
-    {
-      const bool starts_run = !std::isfinite(before);
-      const bool ends_run = !std::isfinite(after);
-      const bool has_end_of_wall = starts_run != ends_run;
-      const std::optional<WallSlope> wall = !has_end_of_wall ? std::nullopt :
-        ends_run ?
-        slopeAtEndOfWall({ranges[ray_before], ranges[ray], ranges[next]},
-          spacing_rad, limit_m) :
-        slopeAtEndOfWall({ranges[after_next], ranges[next], ranges[ray]},
-          -spacing_rad, limit_m);
-      const double most = std::max({limit_m, sizeOf(before), sizeOf(after)});
-      const bool is_jump = !wall && std::abs(change) > most;
-      const double kept = is_jump ? std::copysign(most, change) : change;
-      const double relative = is_jump ?
-        kept / std::min(ranges[ray], ranges[next]) :
-        std::log(ranges[next] / ranges[ray]);
-      for (const auto& [side, beside] :
-        {std::pair(ray, before), std::pair(next, after)})
-      {
-        const bool is_only_change = !std::isfinite(beside);
-        if (is_only_change && wall)
-        {
-          slopes.range[side] = wall->range;
-          slopes.relative[side] = wall->relative;
-          continue;
-        }
-        if (is_only_change && is_jump)
-        {
-          continue;
-        }
-        const double angle_rad =
-          is_only_change ? spacing_rad : two_spacings_rad;
-        slopes.range[side] += kept / angle_rad;
-        slopes.relative[side] += relative / angle_rad;
-      }
-      if (!slopes.depth.empty())
-      {
-        const double tangent = 2.0 * relative / two_spacings_rad;
-        const double half_rate = 0.5 * std::sqrt(1.0 + tangent * tangent);
-        slopes.depth[ray] += half_rate;
-        slopes.depth[next] += half_rate;
-      }
-    }
-    before = change;
-    change = after;
-    ray_before = ray;
-    ray = next;
+    addSlopes<true>(ranges, limit_m, slopes);
+    return;
   }
+  addSlopes<false>(ranges, limit_m, slopes);
 }
 
 /**

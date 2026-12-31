@@ -1344,18 +1344,23 @@ void SchedulePass::setLimit()
  */
 StepCosts SchedulePass::costsOfTrial(double cost, std::size_t max_harmonic)
 {
+  const auto isCommon = [](double weight, double range)
+  {
+    return weight == 0.0 || std::isfinite(range);
+  };
+  if (std::ranges::equal(weights_, trial_scan_, isCommon))
+  {
+    computeDifferences(trial_scan_, weights_, trial_harmonics_);
+    return {cost, costOf(trial_harmonics_, max_harmonic)};
+  }
   std::vector<double> common_weights(weights_.size());
   std::ranges::transform(weights_, trial_scan_, common_weights.begin(),
-    [](double weight, double range)
+    [&](double weight, double range)
     {
-      return std::isfinite(range) ? weight : 0.0;
+      return isCommon(weight, range) ? weight : 0.0;
     });
-  double before = cost;
-  if (common_weights != weights_)
-  {
-    computeDifferences(estimate_.scan, common_weights, trial_harmonics_);
-    before = costOf(trial_harmonics_, max_harmonic);
-  }
+  computeDifferences(estimate_.scan, common_weights, trial_harmonics_);
+  const double before = costOf(trial_harmonics_, max_harmonic);
   computeDifferences(trial_scan_, common_weights, trial_harmonics_);
   return {before, costOf(trial_harmonics_, max_harmonic)};
 }
