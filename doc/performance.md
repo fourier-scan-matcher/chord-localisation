@@ -27,6 +27,15 @@ The development version takes longer. With 9000 rays that is mostly because it [
 
 The finished version was timed on another selection of the recordings, five with 3600 rays and two with 9000, so its times do not belong beside those of the table. The median was 1.86 ms with 3600 rays and 5.36 ms with 9000, and the 99th percentiles were 3.4 and 12.7 ms. In the same runs the development version took 1.58 and 4.78 ms in the median, so the finished version takes 17 and 12 % longer (all measured).
 
+This version and release 1.0.0 were then timed one after the other on seven recordings, four with 3600 rays and three with 9000. One run went at a time, on one core of the same processor. No other measurement ran, but the desktop programs stayed open (all measured).
+
+| Rays per scan | Median, release 1.0.0 | Median, this version | 99th percentile, release 1.0.0 | 99th percentile, this version |
+| --- | --- | --- | --- | --- |
+| 3600 | 1.39 ms | 1.85 ms | 2.3 ms | 3.8 ms |
+| 9000 | 4.90 ms | 6.08 ms | 9.7 ms | 14.9 ms |
+
+So this version takes 34 and 24 % longer than release 1.0.0 in the median. A scan arrives every 20 ms from the first scanner and every 80 ms from the second one.
+
 With a whole turn, too, a scan can be matched twice, because a wall beyond the greatest range leaves a wide run of missing rays. The body of the second truck leaves one as well.
 
 ## When a match takes too long

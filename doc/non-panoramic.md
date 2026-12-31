@@ -46,7 +46,7 @@ In corridors this version can do worse than release 1.0.0. A state of the code s
 
 ### Repeated with the finished version
 
-Four fields of view ran again with the version that this page belongs to, on the same 216 drives (measured). A second set of 216 other drives gave the same picture.
+Four fields of view ran again with the version that this page belongs to, on the same 216 drives (measured). A second set of 216 other drives gave the same picture. [Experiments](experiments.md#this-version-against-release-100) has a comparison with release 1.0.0 on fresh drives.
 
 | Field of view | Lost drives at a range noise of 0.01, 0.03 and 0.10 m | Position error over 5 m |
 | --- | --- | --- |

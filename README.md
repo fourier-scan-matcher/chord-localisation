@@ -279,6 +279,8 @@ Odometry mode can lose its way without a warning. The shipped file was run on 21
 
 These figures come from release 1.0.0, on simulated scans with a range noise of 0.03 m. The median position error of a match is 2.4 mm against a right map and 4.4 mm against an earlier scan. Against a map whose corners are off by a noise of 0.05 m it is 24.8 mm. One match takes about 0.3 ms on one core of an i7-13700H (all measured). [Performance](doc/performance.md) compares these figures with two earlier methods, and [How accurate it is](doc/chord.md#how-accurate-it-is) gives the other noise levels. [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
 
+On 12 fresh simulated drives with a range noise of 0.03 m, the median error of odometry mode over 20 m of path was 0.96 cm. With release 1.0.0 it was 2.6 cm. A match takes 24 to 34 % longer than with that release (all measured). [This version against release 1.0.0](doc/experiments.md#this-version-against-release-100) has the whole comparison. It also says where this version is worse, which is among tree trunks and posts with 720 rays to a turn or fewer.
+
 ## Licensing
 
 This package is MIT. See [LICENSE](LICENSE). A binary built from these sources carries GPL terms through FFTW if you redistribute it. The test data is derived from public datasets under the Creative Commons Attribution 1.0 licence. [Licensing](doc/licensing.md) gives the full reading.
@@ -299,7 +301,7 @@ There is no paper about CHORD. To cite this software, use [CITATION.cff](CITATIO
 * [Limits of odometry mode](doc/odometry-limits.md) says when the odometry loses its way, with the simulated drives.
 * [Sensors that do not see a whole turn](doc/non-panoramic.md) says how well a narrower sensor works, what limits it and which settings matter.
 * [Performance](doc/performance.md) compares CHORD with two earlier methods on simulated scans, and gives the time of a scan on recordings of two trucks.
-* [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
+* [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks, and compares this version with release 1.0.0.
 * [Licensing](doc/licensing.md) gives the licence of the sources, the obligations of a redistributed binary and the terms of the test data.
 * [Coming from fsm_localisation](doc/coming-from-fsm-localisation.md) lists what a user of `fsm_localisation` has to change.
 * [Maintaining CHORD](doc/chord_maintenance.md) gives the reasons and the numbers behind the code, for people who change it.

@@ -11,11 +11,12 @@ Table of contents
 * [A truck with a SICK LRS-4000](#a-truck-with-a-sick-lrs-4000)
 * [Simulated drives with a range noise of 0.01 m](#simulated-drives-with-a-range-noise-of-001-m)
 * [Simulated drives with a range noise of 0.10 m](#simulated-drives-with-a-range-noise-of-010-m)
+* [This version against release 1.0.0](#this-version-against-release-100)
 * [What these experiments do not show](#what-these-experiments-do-not-show)
 
 ## The setup
 
-Every run uses the matching code of version 1.0.0, unless a column names the development version, and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The development version had the rules for sensors with a narrow view, but not yet the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The runs call the library without the node, with the match function that the node uses. They were made without the correction for the motion of the sensor during a scan. The shipped files now switch it on with [`corrects_sweep`](parameters.md#corrects_sweep), so the node of today can give other paths.
+Every run uses the matching code of version 1.0.0, unless a column names another version, and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The development version had the rules for sensors with a narrow view, but not yet the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The runs call the library without the node, with the match function that the node uses. They were made without the correction for the motion of the sensor during a scan, except in the part [This version against release 1.0.0](#this-version-against-release-100). The shipped files now switch it on with [`corrects_sweep`](parameters.md#corrects_sweep), so the node of today can give other paths.
 
 ### The recordings of the trucks
 
@@ -120,10 +121,68 @@ The corrections against the map hardly change. The worst error is 3.6 cm.
 
 ![Amelioration mode in the office, range noise 0.10 m](figures/sim_noise_0.10_amelioration_office.png)
 
+## This version against release 1.0.0
+
+Before the release, the odometry of this version ran once more beside that of release 1.0.0. The rules were written before the runs, and the matching code did not change after them. The simulated drives were made for this test, and no version had seen them. The shipped parameter files were used. Every figure of this part is measured, unless the text says otherwise.
+
+A figure counts as kept when it is better, or when its whole 95 % interval says that it is at most 5 % worse. At a range noise of 0.10 m the bound for the long drives is 10 %. For the lost drives it is 1 in 72. No figure of the simulated drives came out worse than that.
+
+### Long simulated drives
+
+There are 12 drives of about 100, 200, 300 and 500 m in a warehouse, a hall and an office. The first three rows have scans that were taken at one instant. In the other rows the sensor moves while the scanner takes a scan, for 20 ms at 3600 rays and for 80 ms at 9000 rays. The table gives the position error over stretches of 20 m of path, as the median and as the 95th percentile.
+
+| Scans | Range noise | Median, release 1.0.0 | Median, this version | 95th percentile, release 1.0.0 | 95th percentile, this version |
+| --- | --- | --- | --- | --- | --- |
+| 3600 rays, one instant | 0.01 m | 0.41 cm | 0.25 cm | 3.3 cm | 3.1 cm |
+| 3600 rays, one instant | 0.03 m | 2.6 cm | 0.96 cm | 12.8 cm | 5.4 cm |
+| 3600 rays, one instant | 0.10 m | 26.5 cm | 4.9 cm | 96.6 cm | 14.8 cm |
+| 3600 rays in 20 ms | 0.01 m | 2.5 cm | 0.31 cm | 12.8 cm | 3.1 cm |
+| 3600 rays in 20 ms | 0.03 m | 4.0 cm | 0.88 cm | 16.0 cm | 4.8 cm |
+| 9000 rays in 80 ms | 0.01 m | 11.1 cm | 0.86 cm | 69.3 cm | 8.3 cm |
+| 9000 rays in 80 ms | 0.03 m | 12.2 cm | 1.4 cm | 59.3 cm | 8.8 cm |
+
+Of the 14 pairs of this table and the 18 figures of the next one, one is undecided.
+
+| Undecided figure | Release 1.0.0 | This version | Ratio, with its 95 % interval |
+| --- | --- | --- | --- |
+| 95th percentile, 3600 rays at one instant, 0.01 m | 3.29 cm | 3.11 cm | 0.946 (0.470 to 1.222) |
+
+### Short simulated drives with a narrow view
+
+There are 120 drives of at least 40 m with 360 rays to a whole turn, in rooms, halls, offices and recorded maps. Bare corridors are not among them, and [Sensors that do not see a whole turn](non-panoramic.md) says what happens there. A drive is lost when it ends more than 1 m off or never gets a pose. The three numbers of a cell are for a range noise of 0.01, 0.03 and 0.10 m. Release 1.0.0 gives no pose at 180 degrees and less.
+
+| Field of view | Lost of 120, release 1.0.0 | Lost of 120, this version | Median error over 5 m, release 1.0.0 | Median error over 5 m, this version |
+| --- | --- | --- | --- | --- |
+| 360 degrees | 0, 2 and 17 | 0, 0 and 4 | 0.50, 1.63 and 8.45 cm | 0.48, 1.33 and 4.36 cm |
+| 270 degrees | 0, 1 and 25 | 0, 1 and 7 | 0.63, 2.00 and 9.82 cm | 0.59, 1.70 and 5.95 cm |
+| 180 degrees | all, no pose | 6, 6 and 20 | none | 0.81, 2.15 and 7.44 cm |
+| 120 degrees | all, no pose | 48, 49 and 61 | none | 1.30, 3.56 and 11.46 cm |
+
+### Recordings of the trucks
+
+The truck recordings are not fresh. Earlier versions ran on them, so they can only show whether this version got worse. The table gives the median position error over 20 m against the [reference](#the-recordings-of-the-trucks), which is not independent of CHORD.
+
+| Scanner | Path | Release 1.0.0 | This version | Wheel odometry |
+| --- | --- | --- | --- | --- |
+| R2000 UHD | 83 m | 3.8 cm | 3.4 cm | 103.5 cm |
+| LRS-4000 | 83 m | 10.6 cm | 6.1 cm | 34.8 cm |
+| LRS-4000 | 198 m | 5.5 cm | 5.0 cm | 70.0 cm |
+| LRS-4000 | 277 m | 9.6 cm | 5.6 cm | 60.4 cm |
+
+Three more recordings of the first truck, two of them with a standing truck, have other accuracy figures only. The mean ratio of this version to release 1.0.0 over all accuracy figures was 0.90 for the first scanner and 0.32 for the second one. That is the geometric mean over 62 and 90 figures. A single figure says little here. On two other recordings, a change of 1 % in one inner value of the matcher moved the median error between two scans from the same place by 10 to 22 %.
+
+Some single figures got worse. On a recording with a standing truck, the median error between two scans from the same place rose from 0.01 to 0.11 cm. On another recording of the same scanner it rose from 0.03 to 0.20 cm.
+
+### Where this version is worse
+
+This version is far worse than release 1.0.0 among many thin things, such as the trunks of a forest, when the scanner has 720 rays to a turn or fewer. The drives of this test hold no such place. In a simulated forest with 720 rays, 91 % of single matches ended 50 mm or more off, against 31 % with release 1.0.0. With 360 rays it was 96 % against 72 %. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) says how to notice it and what helps.
+
+A match also takes longer than with release 1.0.0, see [Performance](performance.md#the-time-of-a-scan-in-odometry-mode).
+
 ## What these experiments do not show
 
 * The simulation is kinder than a real hall. Over 20 m of path the median error of the odometry is 0.2 to 5.4 cm in simulation at a noise of 0.01 m, and 2.6 to 15.7 cm on the trucks. The simulated walls are exact, the noise of each range is independent, and nothing else moves.
 * The error of the odometry on a truck is a distance from a reference that the same method found in a map. It is not a distance from a true pose.
 * The corrections on a truck have no error figure at all.
 * Each drive is one recording or one simulated path. A drive is one sample, and another path through the same map can give another result. [Limits of odometry mode](odometry-limits.md) counts lost drives over 216 simulated drives.
-* The node itself did not run. The runs called the library with the settings of the shipped files, but without the correction of `corrects_sweep`.
+* The node itself did not run. The runs called the library with the settings of the shipped files. Only the runs of this version had the correction of `corrects_sweep`.
