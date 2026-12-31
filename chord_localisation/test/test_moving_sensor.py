@@ -106,6 +106,7 @@ REFUSED_NODE = 'chord_localisation_refused'
 AMELIORATION_NODE = 'chord_localisation_amelioration'
 UNCORRECTED_AMELIORATION_NODE = 'chord_localisation_uncorrected_amelioration'
 NO_WHEELS_NODE = 'chord_localisation_no_wheels'
+ZERO_NODE = 'chord_localisation_zero'
 
 SPEED = 1.0
 TURN_RATE = 0.5
@@ -207,6 +208,7 @@ def generate_test_description():
         NO_WHEELS_NODE: node_on_own_topics(
             {**amelioration, 'odom_frame_id': ABSENT_FRAME,
              'tf_lookup_timeout': TIMEOUT}, NO_WHEELS_NODE),
+        ZERO_NODE: node_on_own_topics(amelioration, ZERO_NODE),
     }
     return (
         launch.LaunchDescription(
@@ -617,7 +619,8 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.harnesses = {name: amelioration_harness_of(name) for name in (
-            AMELIORATION_NODE, UNCORRECTED_AMELIORATION_NODE, NO_WHEELS_NODE)}
+            AMELIORATION_NODE, UNCORRECTED_AMELIORATION_NODE, NO_WHEELS_NODE,
+            ZERO_NODE)}
         for harness in cls.harnesses.values():
             harness.wait_for_connection()
 
@@ -786,7 +789,27 @@ class TestAmeliorationOfAMovingLaser(MovingLaserCase):
             max(abs(cast - true) for cast, true in zip(map_scan.ranges, seen)),
             MAP_SCAN_BOUND)
 
-    def test_8_without_wheels_at_the_estimate_the_pose_stays_at_the_scan(
+    def test_8_a_scan_stamped_zero_gets_no_motion(
+            self, proc_output, chord_localisation_zero):
+        """
+        Publish the pose of the scan and say why no motion is known.
+
+        A stamp of zero is no time of the scan, and the tree answers it with
+        the newest place. The estimate gives the place at the scan.
+        """
+        corrected, _ = self.correct(
+            ZERO_NODE,
+            stamped(scan_while_moving(laser_on_the_robot, 0,
+                                      time_increment=0.0), (0, 0)),
+            DELAYS[0], moves=False)
+
+        self.assert_right(error_of(corrected, TRUE_ROBOT_POSE),
+                          'with a scan that is stamped zero')
+        proc_output.assertWaitFor('the stamp is zero',
+                                  process=chord_localisation_zero,
+                                  timeout=10, stream='stderr')
+
+    def test_9_without_wheels_at_the_estimate_the_pose_stays_at_the_scan(
             self, proc_output, chord_localisation_amelioration):
         """
         Publish the pose at the stamp of the scan, and say so.

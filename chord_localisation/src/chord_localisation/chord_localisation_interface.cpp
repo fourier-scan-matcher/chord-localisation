@@ -1702,16 +1702,21 @@ std::optional<Pose> Interface::sensorInWheelOdometry(
 
   geometry_msgs::msg::TransformStamped placement;
   std::optional<double> yaw;
-  std::string problem = "its rotation carries no heading";
-  try
+  std::string problem =
+    "the stamp is zero, which tf2 takes for the newest time";
+  if (time != tf2::TimePointZero)
   {
-    placement = transform_buffer_->lookupTransform(odom_frame_id_,
-      sensor_frame_id, time, tf2_ros::fromRclcpp(timeout));
-    yaw = yawOf(placement.transform.rotation);
-  }
-  catch (const tf2::TransformException& exception)
-  {
-    problem = exception.what();
+    problem = "its rotation carries no heading";
+    try
+    {
+      placement = transform_buffer_->lookupTransform(odom_frame_id_,
+        sensor_frame_id, time, tf2_ros::fromRclcpp(timeout));
+      yaw = yawOf(placement.transform.rotation);
+    }
+    catch (const tf2::TransformException& exception)
+    {
+      problem = exception.what();
+    }
   }
   if (!yaw)
   {

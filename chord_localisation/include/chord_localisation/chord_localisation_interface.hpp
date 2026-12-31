@@ -286,7 +286,8 @@ class Interface : public rclcpp::Node
    * does not wait.
    *
    * @param[in] sensor_frame_id The frame that the scan names.
-   * @param[in] time            The time to look up.
+   * @param[in] time            The time to look up. For the time zero it
+   * returns nothing, because `tf2` takes that for the newest time.
    * @param[in] consequence     What the node does without that pose, for the
    * warning.
    */

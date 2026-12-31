@@ -99,10 +99,11 @@ The sensor could not be placed in odom within 0.100 s, so this scan is matched a
 The sensor could not be placed in odom within 0.100 s, so the corrected pose is the one at the stamp of the scan
 ```
 
-The correction is still published. The second warning comes when the estimate has another stamp than the scan. The pose then lags behind the robot by its way between the two stamps, which is 0.05 m for 0.05 s at 1 m/s (derived). After the first warning, the motion during the scan stays in the scan, and the node does not carry the pose either. When the estimate has the stamp of the scan, the pose was then 0.042 m off in the mean, at 1 m/s, 0.5 rad/s and 10 scans per second. With the wheel odometry it was 0.001 m (measured). The end of the warning gives the reason in the words of `tf2`. The time in the warning tells two cases apart:
+The correction is still published. The second warning comes when the estimate has another stamp than the scan. The pose then lags behind the robot by its way between the two stamps, which is 0.05 m for 0.05 s at 1 m/s (derived). After the first warning, the motion during the scan stays in the scan, and the node does not carry the pose either. When the estimate has the stamp of the scan, the pose was then 0.042 m off in the mean, at 1 m/s, 0.5 rad/s and 10 scans per second. With the wheel odometry it was 0.001 m (measured). The end of the warning gives the reason, mostly in the words of `tf2`. The reason and the time in the warning tell three cases apart:
 
 - With 0.000 s, the tree holds no route between `odom_frame_id` and the frame of the scan. Check the name in `odom_frame_id`, and check that the wheel odometry publishes its transform. If your robot has no wheel odometry, set `corrects_sweep` to `false`. The poses stay the same, and the warning stops.
-- With the value of `tf_lookup_timeout`, the tree has a route, but not for the time of the scan or of the estimate. The wheel odometry has stopped or arrives late, or `time_increment` is too large. Each correction then takes longer by up to that time.
+- When the reason says that the stamp is zero, the scan or the estimate came without a stamp. The node then does not wait, whatever time the warning gives. Let the sender fill in the stamp.
+- Otherwise, with the value of `tf_lookup_timeout`, the tree has a route, but not for the time of the scan or of the estimate. The wheel odometry has stopped or arrives late, or `time_increment` is too large. Each correction then takes longer by up to that time.
 
 ## A path that goes wrong among trunks or posts
 
