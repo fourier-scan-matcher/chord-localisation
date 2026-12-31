@@ -61,7 +61,9 @@ from chord_localisation_test_support import (
     SCAN_PERIOD,
     SCAN_SIZE,
     SENSOR_FRAME,
+    SETTLE,
     shipped_parameters,
+    SHIPPED_START,
     stamp_of,
     STEP_TOLERANCE,
     TURN_TOLERANCE,
@@ -140,9 +142,9 @@ TURNS = 3
 RAYS_OF_A_THIRD = SCAN_SIZE // 3
 SHARE_BELOW_A_THIRD = 0.3
 SMALL_TURN = 0.05
+# The most scans that a best effort publisher sends.
+LOSSY_SCANS = 10
 SHORT_STEP = 0.02
-SHIPPED_START = {'keyframe_distance': 0.50, 'keyframe_angle': 0.0873,
-                 'start_from_previous_motion': True}
 STEP = 0.1
 SCANS_BEFORE_PAUSE = 5
 SCANS_IN_PAUSE = 10
@@ -224,12 +226,6 @@ class OdometryCase(NodeCase):
         cls.harness.call('stop')
         cls.harness.destroy_node()
         super().tearDownClass()
-
-    def assert_silent(self, proc_output, text, process):
-        """Require that a node does not write a text within a second."""
-        with self.assertRaises(AssertionError):
-            proc_output.assertWaitFor(text, process=process, timeout=1,
-                                      stream='stderr')
 
 
 class TestShippedDrive(OdometryCase):
@@ -741,18 +737,20 @@ class TestBestEffortScans(OdometryCase):
     node_name = BEST_EFFORT_NODE
 
     def test_scans_of_a_best_effort_publisher_are_received(self):
-        """Match scans whose publisher does not promise their delivery."""
+        """
+        Match scans whose publisher does not promise their delivery.
+
+        The first scans can be lost while the node still looks for the new
+        publisher, so the publisher goes on until odometry arrives.
+        """
         publisher = self.harness.create_publisher(
             LaserScan, '/base_scan', qos_profile_sensor_data)
         self.harness.wait_for_peers([publisher])
-        self.harness.spin()
-        publisher.publish(build_scan(stamp_of(0), REST))
-        self.harness.spin()
-
-        publisher.publish(build_scan(stamp_of(1), REST))
-        self.assertTrue(self.harness.spin_until(
-            lambda: self.harness.odometry, 5.0),
-            'the scans of the best effort publisher led to no odometry')
+        for index in range(LOSSY_SCANS):
+            publisher.publish(build_scan(stamp_of(index), REST))
+            if self.harness.spin_until(lambda: self.harness.odometry, SETTLE):
+                return
+        self.fail('the scans of the best effort publisher led to no odometry')
 
 
 class WheelStartCase(OdometryCase):

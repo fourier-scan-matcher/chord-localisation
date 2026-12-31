@@ -15,7 +15,7 @@ Table of contents
 
 ## The setup
 
-Every run uses the matching code of version 1.0.0, unless a column names this version, and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The runs call the library without the node, with the match function that the node uses.
+Every run uses the matching code of version 1.0.0, unless a column names the development version, and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The development version had the rules for sensors with a narrow view, but not yet the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The runs call the library without the node, with the match function that the node uses. They were made without the correction for the motion of the sensor during a scan. The shipped files now switch it on with [`corrects_sweep`](parameters.md#corrects_sweep), so the node of today can give other paths.
 
 ### The recordings of the trucks
 
@@ -48,13 +48,15 @@ The panels of an image stand in the order of the length of their paths, row by r
 
 ## A truck with a Pepperl+Fuchs R2000 UHD
 
-Odometry mode ran with the shipped file on three drives. Every scan got a pose. The table gives the median position error over stretches of 20 m of path, beside that of the wheel odometry of the truck. This version ran on the same recordings.
+Odometry mode ran with the shipped file on three drives. Every scan got a pose. The table gives the median position error over stretches of 20 m of path, beside that of the wheel odometry of the truck. The development version ran on the same recordings.
 
-| Path | CHORD 1.0.0 | This version | Wheel odometry |
+| Path | CHORD 1.0.0 | Development version | Wheel odometry |
 | --- | --- | --- | --- |
 | 39 m | 2.6 cm | 2.6 cm | 19.5 cm |
 | 83 m | 3.8 cm | 3.7 cm | 103.5 cm |
 | 112 m | 6.2 cm | 6.2 cm | 114.7 cm |
+
+On the drive of 112 m, a second check compares the path between two scans from nearly the same place with a direct match of the two. The heading errors of 95 % of these pairs were at most 0.483 degrees with release 1.0.0 and 0.182 degrees with this version. Before the rules for sensors with a narrow view were added it was 0.163 degrees, so these rules made the largest heading errors of this drive larger (all measured). The cause has not been measured.
 
 ![Odometry mode on the truck with the Pepperl+Fuchs scanner](figures/truck_odometry_3600_rays.png)
 
@@ -66,7 +68,7 @@ Amelioration mode ran with `xy_bound` at 0.5 m, where the shipped file has 0.2 m
 
 Odometry mode ran with the shipped file on five drives. Ranges below 2 m were left out, because the body of this truck fills 8 % of the rays there. Every scan got a pose. The errors are larger than with the first scanner. On the drive of 190 m the heading is 14.8 degrees off at worst, and the end of that drive is no nearer to the reference than the wheel odometry is.
 
-| Path | CHORD 1.0.0 | This version | Wheel odometry |
+| Path | CHORD 1.0.0 | Development version | Wheel odometry |
 | --- | --- | --- | --- |
 | 77 m | 9.2 cm | 9.2 cm | 26.2 cm |
 | 83 m | 10.6 cm | 10.6 cm | 34.8 cm |
@@ -124,4 +126,4 @@ The corrections against the map hardly change. The worst error is 3.6 cm.
 * The error of the odometry on a truck is a distance from a reference that the same method found in a map. It is not a distance from a true pose.
 * The corrections on a truck have no error figure at all.
 * Each drive is one recording or one simulated path. A drive is one sample, and another path through the same map can give another result. [Limits of odometry mode](odometry-limits.md) counts lost drives over 216 simulated drives.
-* The node itself did not run. The runs called the library with the settings of the shipped files.
+* The node itself did not run. The runs called the library with the settings of the shipped files, but without the correction of `corrects_sweep`.

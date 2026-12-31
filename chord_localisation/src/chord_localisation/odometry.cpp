@@ -54,6 +54,18 @@ ArcEnd arcEnd(double turn)
   return {std::sin(turn) / turn, (1.0 - std::cos(turn)) / turn};
 }
 
+/** @brief Returns the constant velocity, in the frame of the sensor, that gives
+ * a motion in one unit of time. */
+Pose velocityOf(const Pose& motion)
+{
+  const ArcEnd arc = arcEnd(motion.heading);
+  const double square = arc.along * arc.along + arc.left * arc.left;
+  return {
+    (arc.along * motion.x + arc.left * motion.y) / square,
+    (arc.along * motion.y - arc.left * motion.x) / square,
+    motion.heading};
+}
+
 /** @brief Returns how many rays of a scan have a range. */
 double rangeCountOf(const std::vector<double>& scan)
 {
@@ -65,18 +77,12 @@ double rangeCountOf(const std::vector<double>& scan)
  * another for `ratio` times as long. */
 Pose scaledMotion(const Pose& motion, double ratio)
 {
-  const ArcEnd arc = arcEnd(motion.heading);
-  const double square = arc.along * arc.along + arc.left * arc.left;
-  const double length_x =
-    (arc.along * motion.x + arc.left * motion.y) / square;
-  const double length_y =
-    (arc.along * motion.y - arc.left * motion.x) / square;
-
+  const Pose velocity = velocityOf(motion);
   const double turn = ratio * motion.heading;
   const ArcEnd scaled = arcEnd(turn);
   return {
-    ratio * (scaled.along * length_x - scaled.left * length_y),
-    ratio * (scaled.left * length_x + scaled.along * length_y),
+    ratio * (scaled.along * velocity.x - scaled.left * velocity.y),
+    ratio * (scaled.left * velocity.x + scaled.along * velocity.y),
     turn};
 }
 
@@ -196,16 +202,18 @@ std::optional<Pose> Odometry::process(const StampedScan& scan)
 
   const std::optional<double> elapsed_s = scan.stamp_s > last_stamp_s_ ?
     std::optional<double>(scan.stamp_s - last_stamp_s_) : std::nullopt;
+  const std::vector<double> ranges =
+    settings_.corrects_sweep && elapsed_s ? stillScan(scan) : scan.ranges;
   const Pose start = startOf(scan, elapsed_s);
   const std::optional<MatchedPose> first_match =
-    match_(scan.ranges, keyframesFromNewest(), start);
+    match_(ranges, keyframesFromNewest(), start);
   const bool starts_from_wheels = elapsed_s && hasWheelMotion(scan);
   const bool starts_from_motion = starts_from_wheels ||
     (elapsed_s && settings_.start_from_previous_motion && previous_motion_);
   const bool needs_second_match = first_match ?
     starts_from_motion && first_match->starts_outside : starts_from_wheels;
   const std::optional<MatchedPose> second_match = needs_second_match ?
-    match_(scan.ranges, keyframesFromNewest(), lastPoseFromKeyframe()) :
+    match_(ranges, keyframesFromNewest(), lastPoseFromKeyframe()) :
     std::nullopt;
   if (!first_match && !second_match)
   {
@@ -249,9 +257,9 @@ std::optional<Pose> Odometry::process(const StampedScan& scan)
   const bool overlaps_too_little =
     matched->overlap < settings_.keyframe_overlap;
   if ((is_far_from_keyframe || overlaps_too_little) &&
-    canReplaceKeyframe(scan))
+    canReplaceKeyframe(ranges))
   {
-    addKeyframe(scan.ranges, pose);
+    addKeyframe(ranges, pose);
   }
   return pose;
 }
@@ -300,11 +308,11 @@ bool Odometry::canBeFirstKeyframe(const StampedScan& scan) const
     (rangeCountOf(scan.ranges) >= least || goesAroundSensor(scan.ranges));
 }
 
-bool Odometry::canReplaceKeyframe(const StampedScan& scan) const
+bool Odometry::canReplaceKeyframe(const std::vector<double>& scan) const
 {
   const double least = settings_.keyframe_replacement_share *
     rangeCountOf(keyframes_.front().scan);
-  return can_be_keyframe_(scan.ranges) && rangeCountOf(scan.ranges) >= least;
+  return can_be_keyframe_(scan) && rangeCountOf(scan) >= least;
 }
 
 std::vector<Keyframe> Odometry::keyframesFromNewest() const
@@ -348,6 +356,18 @@ Pose Odometry::startOf(const StampedScan& scan,
   return previous_motion_ ?
     compose(last, scaledMotion(previous_motion_->motion,
       *elapsed_s / previous_motion_->duration_s)) : last;
+}
+
+std::vector<double> Odometry::stillScan(const StampedScan& scan) const
+{
+  if (!previous_motion_)
+  {
+    return scan.ranges;
+  }
+  const Pose velocity = velocityOf(previous_motion_->motion);
+  const double duration_s = previous_motion_->duration_s;
+  return scanFromOnePose(scan.ranges, {velocity.x / duration_s,
+    velocity.y / duration_s, velocity.heading / duration_s}, scan.ray_times);
 }
 
 bool Odometry::isPlausible(const Pose& motion, double elapsed_s) const

@@ -4,7 +4,7 @@ This page compares CHORD with two earlier methods on simulated scans, and gives 
 
 ## Results in simulation
 
-The table compares CHORD with two earlier methods, [FSM](https://doi.org/10.1109/IROS47612.2022.9981228) and [X1SMSM](https://doi.org/10.1016/j.array.2023.100288), on the same simulated scans. Each cell gives the median position error, and the share of the matches that end more than 0.1 m or 0.1 rad from the true pose. Each row holds about 10000 matches in the rooms of five public datasets, with 360 rays and a range noise of 0.03 m. The initial estimate is up to 0.2 m off along x and along y and up to 0.786 rad off in heading (all measured).
+The table compares CHORD with two earlier methods, [FSM](https://doi.org/10.1109/IROS47612.2022.9981228) and [X1SMSM](https://doi.org/10.1016/j.array.2023.100288), on the same simulated scans. Each cell gives the median position error, and the share of the matches that end more than 0.1 m or 0.1 rad from the true pose. Each row holds about 10000 matches in the rooms of five public datasets, with 360 rays and a range noise of 0.03 m. The initial estimate is up to 0.2 m off along x and along y and up to 0.786 rad off in heading (all measured). CHORD ran with the matching code of release 1.0.0. That code has changed since then, and nobody has measured these figures again.
 
 | Matched against | CHORD | FSM | X1SMSM |
 | --- | --- | --- | --- |
@@ -16,14 +16,16 @@ Against the wrong map, the largest errors of CHORD are above those of FSM. The 9
 
 ## The time of a scan in odometry mode
 
-The table gives the time that odometry mode takes for one scan. It comes from the recordings of two trucks that [Experiments](experiments.md#the-recordings-of-the-trucks) describes, three drives with 3600 rays per scan and five with 9000. The shipped odometry file was used. Each version ran three times over every recording, one run at a time, on one core of an i7-13700H, with no other measurement and no build on the machine. The three runs agree within 0.01 ms in each median of the table (all measured).
+The table gives the time that odometry mode takes for one scan. It comes from the recordings of two trucks that [Experiments](experiments.md#the-recordings-of-the-trucks) describes, three drives with 3600 rays per scan and five with 9000. The shipped odometry file was used. Each version ran three times over every recording, one run at a time, on one core of an i7-13700H, with no other measurement and no build on the machine. The development version had the rules for sensors with a narrow view. It did not yet have the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The three runs agree within 0.01 ms in each median of the table (all measured).
 
-| Rays per scan | Median, release 1.0.0 | Median, this version | 99th percentile, release 1.0.0 | 99th percentile, this version |
+| Rays per scan | Median, release 1.0.0 | Median, development version | 99th percentile, release 1.0.0 | 99th percentile, development version |
 | --- | --- | --- | --- | --- |
 | 3600 | 1.44 ms | 1.61 ms | 2.4 ms | 3.1 ms |
 | 9000 | 4.65 ms | 5.17 ms | 9.1 ms | 14.1 ms |
 
-This version takes longer. With 9000 rays that is mostly because it [matches some scans twice](non-panoramic.md#when-a-scan-is-matched-twice). It did so for 24.7 % of the scans, and these scans hold 97 % of the added time. The share differs much between drives. On the drive of 277 m, 51 % of the scans were matched twice, and the median time rose from 5.1 to 7.7 ms. With 3600 rays, 1.9 % of the scans were matched twice, and they hold 16 % of the added time. There, a scan that is matched once takes longer too, 1.61 ms in place of 1.44 ms in the median (all measured). The cause has not been measured.
+The development version takes longer. With 9000 rays that is mostly because it [matches some scans twice](non-panoramic.md#when-a-scan-is-matched-twice). It did so for 24.7 % of the scans, and these scans hold 97 % of the added time. The share differs much between drives. On the drive of 277 m, 51 % of the scans were matched twice, and the median time rose from 5.1 to 7.7 ms. With 3600 rays, 1.9 % of the scans were matched twice, and they hold 16 % of the added time. There, a scan that is matched once takes longer too, 1.61 ms in place of 1.44 ms in the median (all measured). The cause has not been measured.
+
+The finished version was timed on another selection of the recordings, five with 3600 rays and two with 9000, so its times do not belong beside those of the table. The median was 1.86 ms with 3600 rays and 5.36 ms with 9000, and the 99th percentiles were 3.4 and 12.7 ms. In the same runs the development version took 1.58 and 4.78 ms in the median, so the finished version takes 17 and 12 % longer (all measured).
 
 With a whole turn, too, a scan can be matched twice, because a wall beyond the greatest range leaves a wide run of missing rays. The body of the second truck leaves one as well.
 

@@ -2,12 +2,12 @@
 
 Many lidars do not see a whole turn. The robot hides some directions, or the sensor covers only 270 degrees by design. This page says how well each mode of the node works with such a sensor and what limits it. It also says what the node does with the part that the sensor does not see. [How CHORD works](chord.md) explains the method. [Maintaining CHORD](chord_maintenance.md#sensors-that-do-not-see-a-whole-turn) gives the full tables and the derivations.
 
-Each statement on this page says where it comes from. "Measured" means that it was measured in simulation, unless the text names a truck. The measurements are of this version, unless the text names release 1.0.0. "Derived" means that it follows by arithmetic or algebra. "Read from the code" means that nobody has measured it. No sensor with a narrow field of view has been on a robot in these tests. In its place, [the scans of two trucks](#scans-of-a-real-scanner-cut-to-a-narrow-view) were cut to a narrow view.
+Each statement on this page says where it comes from. "Measured" means that it was measured in simulation, unless the text names a truck. The measurements are of a development version, unless the text names release 1.0.0, and "this version" stands for that development version in the figures. It had the rules for sensors with a narrow view. It did not yet have the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The part [Repeated with the finished version](#repeated-with-the-finished-version) gives the figures that were measured again. "Derived" means that it follows by arithmetic or algebra. "Read from the code" means that nobody has measured it. No sensor with a narrow field of view has been on a robot in these tests. In its place, [the scans of two trucks](#scans-of-a-real-scanner-cut-to-a-narrow-view) were cut to a narrow view.
 
 ## What to expect
 
 - Both modes give poses at every field of view that was measured, from 360 down to 90 degrees. In amelioration mode the scan has to be centred on the heading of the sensor.
-- A narrower sensor has larger errors and loses its way more often. At a range noise of 0.03 m, 9 of 216 simulated drives in odometry mode were lost with 360 degrees. It was 27 with 270 degrees, 38 with 180 and 164 with 90 (measured).
+- A narrower sensor has larger errors and loses its way more often. At a range noise of 0.03 m, 6 of 216 simulated drives in odometry mode were lost with 360 degrees. It was 25 with 270 degrees, 40 with 180 and 74 with 120 (measured with the finished version).
 - Odometry mode now works with half a turn or less. Release 1.0.0 gave no pose in any drive there (measured).
 - From 360 down to 190 degrees, this version loses about as many of the 216 drives of the first table as release 1.0.0 (measured). In other places the two differ. Out of a hall and along the front of a building, release 1.0.0 lost all of 72 drives with 190, 200 and 220 degrees, and this version lost none (measured).
 - In two places a narrower sensor loses its path more often than with release 1.0.0 (all measured):
@@ -44,6 +44,21 @@ From 360 down to 190 degrees, the two versions lose about as many drives. No dif
 
 In corridors this version can do worse than release 1.0.0. A state of the code shortly before this version was compared with release 1.0.0 on 36 kinds of simulated corridor drive. In three kinds, it was more than 10 % off in the reported distance more often than release 1.0.0. The rule that was set before the runs allowed two such kinds, so that state did not pass. All three kinds start from the wheel odometry. Two have a sensor of 270 degrees that looks back, and one has a sensor of 360 degrees. With this version, the distance is more than 10 % off in 98, 95 and 80 of the 108 drives of these three kinds. With release 1.0.0 it was 92, 89 and 67 (all measured). By the same rule, this version is worse in the last two. [Distance lost in corridors](chord_maintenance.md#distance-lost-in-corridors-compared-with-release-100) gives the figures.
 
+### Repeated with the finished version
+
+Four fields of view ran again with the version that this page belongs to, on the same 216 drives (measured). A second set of 216 other drives gave the same picture.
+
+| Field of view | Lost drives at a range noise of 0.01, 0.03 and 0.10 m | Position error over 5 m |
+| --- | --- | --- |
+| 360 degrees | 0, 6 and 5 | 1.3 cm |
+| 270 degrees | 17, 25 and 28 | 1.9 cm |
+| 180 degrees | 31, 40 and 69 | 2.2 cm |
+| 120 degrees | 72, 74 and 143 | 2.9 cm |
+
+The error over 5 m is smaller at each of these views, and fewer drives are lost at the largest noise.
+
+A sensor that something covers for one scan loses its path more often with the finished version than with the development version. The sensor saw 270 or 200 degrees, and 5 of its rays were left in the covered scan. Of 5184 drives, 1409 ended more than 0.1 m off, and 1278 with the development version. That is 2.5 points more, with two standard errors of 1.3 points (measured). The cause is the way in which the end-points of the keyframe are moved onto straight walls. Without that step, 1265 of the drives were lost (measured). Why the step does harm here has not been measured.
+
 ## Scans of a real scanner cut to a narrow view
 
 Four recordings of two trucks in a hall were cut to the rays within 270 and 180 degrees around the heading, and the odometry ran on what was left. [Experiments](experiments.md#the-recordings-of-the-trucks) describes the trucks and the reference pose, which is not independent of CHORD. The first two rows are of the truck with 3600 rays per scan and the last two of the truck with 9000. On the second truck, ranges below 2 m were left out, because its body stands there. The table gives the median position error over stretches of 20 m of path, with the shipped file (all measured).
@@ -71,7 +86,7 @@ This table gives the errors of single matches, about 10000 for each cell, at a r
 | 120 degrees | 5.9 mm, 6.29 % | 13.1 mm, 13.37 % |
 | 90 degrees | 8.0 mm, 12.39 % | 21.2 mm, 21.66 % |
 
-Against a map, each result is the same as with release 1.0.0, to the last digit (measured). So this version changes nothing in amelioration mode.
+Against a map, the rules for a narrow view change nothing. With the development version, each result was the same as with release 1.0.0, to the last digit (measured). Other changes since release 1.0.0 do change the results of amelioration mode, and [Maintaining CHORD](chord_maintenance.md) describes them.
 
 ## What limits a narrow sensor
 

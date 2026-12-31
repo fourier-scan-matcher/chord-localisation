@@ -30,9 +30,10 @@
 #include <gtest/gtest.h>
 
 #include "rooms.hpp"
-#include "chord_localisation/odometry.hpp"
 #include "chord_localisation/geometry.hpp"
 #include "chord_localisation/joint_estimator.hpp"
+#include "chord_localisation/odometry.hpp"
+#include "chord_localisation/scan_layout.hpp"
 
 namespace chord_localisation::test
 {
@@ -479,6 +480,254 @@ TEST(Odometry, SaysWhyAScanGetsNoPose)
     EXPECT_EQ(odometry.reasonForNoPose(), expected[number])
       << "scan " << number;
   }
+}
+
+/** @brief A drive on a circle in the irregular room, by a sensor that stands
+ * at its first scan and whose scanner turns once in each scan period. */
+constexpr Pose drive_start{2.6, 1.2, 0.4};
+constexpr double drive_speed_m_s = 0.4;
+constexpr double drive_turn_rate_rad_s = 0.8;
+constexpr std::size_t drive_scan_count = 40;
+constexpr std::size_t drive_ray_count = 360;
+constexpr RayTimes one_turn{
+  -0.5 * scan_period_s, scan_period_s / drive_ray_count};
+
+/** @brief Returns the pose on the circle at a time from the first scan, in the
+ * frame of the first scan. */
+Pose onCircle(double time_s)
+{
+  const double turn = drive_turn_rate_rad_s * time_s;
+  const double radius_m = drive_speed_m_s / drive_turn_rate_rad_s;
+  return {radius_m * std::sin(turn), radius_m * (1.0 - std::cos(turn)), turn};
+}
+
+/** @brief Returns the poses that the odometry gives for the drive with the
+ * joint estimator as its matcher. The scans always have the sweep, and the
+ * odometry is told the given times of the rays. */
+std::vector<Pose> driveOnCircle(bool corrects_sweep, const RayTimes& told_times)
+{
+  OdometrySettings settings = settingsWithStart(true);
+  settings.corrects_sweep = corrects_sweep;
+  const Parameters parameters;
+  JointEstimator estimator(parameters, drive_ray_count);
+  Odometry odometry(settings,
+    [&](const std::vector<double>& scan, const std::vector<Keyframe>& keyframes,
+      const Pose& start) -> std::optional<Pose>
+    {
+      const Reference ring = scanToReference(
+        keyframes.front().scan, keyframes.front().pose, parameters);
+      const std::optional<Estimate> estimate =
+        estimator.match(scan, ring, start, std::nullopt, {});
+      return estimate ? std::optional<Pose>(estimate->pose) : std::nullopt;
+    },
+    goesAroundSensor);
+
+  std::vector<Pose> poses;
+  for (std::size_t i = 0; i < drive_scan_count; ++i)
+  {
+    const double stamp_s = scan_period_s * static_cast<double>(i);
+    const std::optional<Pose> pose = odometry.process({
+      .stamp_s = stamp_s,
+      .ranges = sweptScan([stamp_s, i](double time_s)
+        {
+          return compose(drive_start,
+            i == 0 ? Pose{} : onCircle(stamp_s + time_s));
+        }, one_turn, irregularRoom(), drive_ray_count),
+      .wheel_pose = std::nullopt,
+      .ray_times = told_times});
+    EXPECT_EQ(pose.has_value(), i > 0) << "scan " << i;
+    poses.push_back(pose.value_or(Pose{}));
+  }
+  return poses;
+}
+
+/** @brief Expects two drives to have the same poses, to the last bit. */
+void expectSamePoses(const std::vector<Pose>& actual,
+  const std::vector<Pose>& expected)
+{
+  ASSERT_EQ(actual.size(), expected.size());
+  for (std::size_t i = 0; i < actual.size(); ++i)
+  {
+    EXPECT_EQ(actual[i].x, expected[i].x) << "scan " << i;
+    EXPECT_EQ(actual[i].y, expected[i].y) << "scan " << i;
+    EXPECT_EQ(actual[i].heading, expected[i].heading) << "scan " << i;
+  }
+}
+
+/** @brief Without the correction of the sweep the poses do not depend on the
+ * times of the rays. */
+TEST(OdometryOfSweptScans, LeavesRayTimesOutWithoutCorrection)
+{
+  expectSamePoses(driveOnCircle(false, one_turn), driveOnCircle(false, {}));
+}
+
+/** @brief When all rays were taken at once there is nothing to correct, so the
+ * poses are those without the correction. */
+TEST(OdometryOfSweptScans, ChangesNothingWhenRaysWereTakenAtOnce)
+{
+  expectSamePoses(driveOnCircle(true, {}), driveOnCircle(false, {}));
+}
+
+/**
+ * @brief The correction takes away most of the drift of the heading that the
+ * sweep causes, and lowers the error of the last position.
+ *
+ * @details After a turn by a since the keyframe, all rays but a few see their
+ * wall earlier in the turn of the scanner by the share a / (2 * pi) than they
+ * did at the keyframe. The heading then drifts by that share of the turn in one
+ * scan period, which adds up to `period * rate / (2 * pi)` of the whole turn of
+ * the drive. The correction leaves the error of the first match, for which no
+ * motion is known yet. The test allows it half of the drift.
+ */
+TEST(OdometryOfSweptScans, CorrectionLowersDrift)
+{
+  const double last_s =
+    scan_period_s * static_cast<double>(drive_scan_count - 1);
+  const Pose truth = onCircle(last_s);
+  const double drift_rad = scan_period_s * drive_turn_rate_rad_s /
+    (2.0 * std::numbers::pi) * truth.heading;
+
+  const Pose corrected = driveOnCircle(true, one_turn).back();
+  const Pose uncorrected = driveOnCircle(false, one_turn).back();
+
+  EXPECT_GT(headingDifference(uncorrected, truth), 0.5 * drift_rad);
+  EXPECT_LT(headingDifference(corrected, truth), 0.5 * drift_rad);
+  EXPECT_LT(positionDifference(corrected, truth),
+    0.5 * positionDifference(uncorrected, truth));
+}
+
+/** @brief A scan is matched as it came while no motion is known, which is so at
+ * the first match. */
+TEST(OdometryOfSweptScans, MatchesScanAsItCameWithoutKnownMotion)
+{
+  OdometrySettings settings = settingsWithStart(false);
+  settings.corrects_sweep = true;
+  std::vector<double> matched;
+  Odometry odometry(settings,
+    [&](const std::vector<double>& scan, const std::vector<Keyframe>&,
+      const Pose& start)
+    {
+      matched = scan;
+      return std::optional<Pose>(start);
+    },
+    anyScan);
+  const std::vector<double> scan =
+    scanAt(drive_start, irregularRoom(), drive_ray_count);
+
+  odometry.process({0.0, scan, std::nullopt, one_turn});
+  odometry.process({scan_period_s, scan, std::nullopt, one_turn});
+
+  EXPECT_EQ(matched, scan);
+}
+
+/** @brief A scan is matched as it came when its stamp repeats that of the last
+ * one or jumps back, although the sensor moved before. The scan before it,
+ * whose stamp is later, is corrected. */
+TEST(OdometryOfSweptScans, MatchesScanAsItCameWithoutLaterStamp)
+{
+  const Pose motion{0.05, 0.0, 0.02};
+  const double last_stamp_s = 2.0 * scan_period_s;
+  OdometrySettings settings = settingsWithStart(true);
+  settings.corrects_sweep = true;
+  const std::vector<double> scan =
+    scanAt(drive_start, irregularRoom(), drive_ray_count);
+
+  for (const double stamp_s : {last_stamp_s, scan_period_s})
+  {
+    std::vector<double> matched;
+    Odometry odometry(settings,
+      [&](const std::vector<double>& given, const std::vector<Keyframe>&,
+        const Pose& start)
+      {
+        matched = given;
+        return std::optional<Pose>(compose(start, motion));
+      },
+      anyScan);
+
+    odometry.process({0.0, scan, std::nullopt, one_turn});
+    odometry.process({scan_period_s, scan, std::nullopt, one_turn});
+    odometry.process({last_stamp_s, scan, std::nullopt, one_turn});
+    EXPECT_NE(matched, scan);
+    odometry.process({stamp_s, scan, std::nullopt, one_turn});
+    EXPECT_EQ(matched, scan) << "stamp " << stamp_s;
+  }
+}
+
+/** @brief What the odometry hands on of the third scan of a sensor that goes
+ * straight on while its scanner turns. */
+struct SweptThirdScan
+{
+  /** @brief The scan as a sensor that stands still would take it. */
+  std::vector<double> still;
+  /** @brief The scans of its matches. */
+  std::vector<std::vector<double>> matched;
+  /** @brief The scan that was asked whether it can be the keyframe. */
+  std::vector<double> checked;
+};
+
+/** @brief Returns the third scan of a drive in which its first match starts
+ * outside the keyframe and its last pose lies far from it. The matcher gives
+ * the second scan a step that sets the previous motion. */
+SweptThirdScan sweptThirdScan()
+{
+  const Pose step{0.1, 0.0, 0.0};
+  const Pose far_from_keyframe{0.6, 0.0, 0.0};
+  const std::vector<double> ranges =
+    scanAt(drive_start, irregularRoom(), drive_ray_count);
+  OdometrySettings settings = settingsWithStart(true);
+  settings.corrects_sweep = true;
+
+  std::size_t scan_number = 0;
+  SweptThirdScan third;
+  Odometry odometry(settings,
+    [&](const std::vector<double>& scan, const std::vector<Keyframe>&,
+      const Pose&)
+    {
+      MatchedPose matched = scan_number == 1 ? step : far_from_keyframe;
+      if (scan_number == 2)
+      {
+        matched.starts_outside = third.matched.empty();
+        third.matched.push_back(scan);
+      }
+      return std::optional<MatchedPose>(matched);
+    },
+    [&](const std::vector<double>& scan)
+    {
+      third.checked = scan;
+      return true;
+    });
+  for (; scan_number < 3; ++scan_number)
+  {
+    odometry.process({
+      .stamp_s = scan_period_s * static_cast<double>(scan_number),
+      .ranges = ranges,
+      .wheel_pose = std::nullopt,
+      .ray_times = one_turn});
+  }
+  third.still =
+    scanFromOnePose(ranges, {step.x / scan_period_s, 0.0, 0.0}, one_turn);
+  EXPECT_NE(third.still, ranges);
+  return third;
+}
+
+/** @brief Both matches of a scan take it without the motion during it, and
+ * `scanFromOnePose` gives the expected scan. */
+TEST(OdometryOfSweptScans, CorrectsScanForBothOfItsMatches)
+{
+  const SweptThirdScan third = sweptThirdScan();
+
+  ASSERT_EQ(third.matched.size(), 2U);
+  EXPECT_EQ(third.matched.front(), third.still);
+  EXPECT_EQ(third.matched.back(), third.still);
+}
+
+/** @brief The scan that may become the keyframe is the one without the motion
+ * during it, and `scanFromOnePose` gives the expected scan. */
+TEST(OdometryOfSweptScans, AsksForKeyframeWithCorrectedScan)
+{
+  const SweptThirdScan third = sweptThirdScan();
+
+  EXPECT_EQ(third.checked, third.still);
 }
 
 /** @brief Whether a scan can be a keyframe, the setting for the overlap, the
@@ -1307,7 +1556,7 @@ TEST(Odometry, FollowsANarrowSensorOutOfAHall)
     pose = odometry.process({scan_period_s * static_cast<double>(i),
       noisyScan(compose(first, motion), hall_and_front, field_of_view_rad,
         max_range_m, noise_m, engine),
-      std::nullopt, rays_in_view});
+      std::nullopt, RayTimes{}, rays_in_view});
   }
 
   ASSERT_TRUE(pose);
@@ -1365,7 +1614,7 @@ TEST_P(KeyframeBySeenShare, FollowsWhatTheScanSees)
     const std::vector<double>& ranges, std::size_t rays_in_view)
   {
     odometry.process({scan_period_s * static_cast<double>(number), ranges,
-      std::nullopt, rays_in_view});
+      std::nullopt, RayTimes{}, rays_in_view});
   };
 
   process(0, scan, given.rays_in_view);

@@ -77,6 +77,8 @@ NARROW_FIELD_OF_VIEW = 2.0 * math.pi * (NARROW_RAYS - 1) / SCAN_SIZE
 NARROW_FIRST_ANGLE = -NARROW_FIELD_OF_VIEW / 2.0
 SETTLE = 1.5
 SERVICE_TIMEOUT = 20.0
+SHIPPED_START = {'keyframe_distance': 0.50, 'keyframe_angle': 0.0873,
+                 'start_from_previous_motion': True}
 
 FIRST_STAMP = (1700000000, 0)
 SECOND_STAMP = (1700000000, 100000000)
@@ -109,7 +111,7 @@ def shipped_parameters(file_name):
 
 def stamp_of(index):
     """Return the stamp of the scan with this index, SCAN_PERIOD apart."""
-    nanoseconds = index * round(SCAN_PERIOD * 1e9)
+    nanoseconds = round(index * SCAN_PERIOD * 1e9)
     return (FIRST_STAMP[0] + nanoseconds // 1000000000,
             nanoseconds % 1000000000)
 
@@ -235,9 +237,9 @@ def scan_message(stamp, ranges, size=SCAN_SIZE, first_angle=-math.pi,
 
 def scans_with_unusable_angles(stamp):
     """
-    Return scans whose rays cannot be laid out over a turn, each with a name.
+    Return scans whose rays have no usable angles or times, each with a name.
 
-    Each name is the field of the scan at fault. The angles are what a driver
+    Each name is the field of the scan at fault. The values are what a driver
     that fills the wrong field, or none, may send.
     """
     angles = (('angle_increment', 0.0, 1e-12, SCAN_SIZE),
@@ -253,6 +255,10 @@ def scans_with_unusable_angles(stamp):
         scan.angle_min = first_angle
         scan.angle_increment = increment
         scans.append((name, scan))
+    for time_increment in (float('inf'), float('nan')):
+        scan = scan_message(stamp, [2.0] * SCAN_SIZE)
+        scan.time_increment = time_increment
+        scans.append(('time_increment', scan))
     return scans
 
 
@@ -421,7 +427,7 @@ class NodeHarness(Node):
 class Harness(NodeHarness):
     """Drives a node in odometry mode and collects everything it publishes."""
 
-    def __init__(self, node_name=NODE_NAME):
+    def __init__(self, node_name=NODE_NAME, scan_topic='/base_scan'):
         super().__init__(node_name, ('start', 'stop',
                                      'clear_estimated_trajectory',
                                      'set_initial_pose'))
@@ -443,7 +449,7 @@ class Harness(NodeHarness):
                                  self.paths.append, qos)
         self.create_subscription(TFMessage, '/tf', self.transforms.append, qos)
 
-        self.scan_publisher = self.create_publisher(LaserScan, '/base_scan', 1)
+        self.scan_publisher = self.create_publisher(LaserScan, scan_topic, 1)
         self.initial_pose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, '/%s/initial_pose' % node_name, 1)
 
@@ -498,3 +504,9 @@ class NodeCase(unittest.TestCase):
                                    delta=position_tolerance, msg=message)
         self.assertAlmostEqual(wrap(found[2] - expected[2]), 0.0,
                                delta=heading_tolerance, msg=message)
+
+    def assert_silent(self, proc_output, text, process):
+        """Require that a node does not write a text within a second."""
+        with self.assertRaises(AssertionError):
+            proc_output.assertWaitFor(text, process=process, timeout=1,
+                                      stream='stderr')

@@ -65,10 +65,15 @@
     # together with the real scan, it lets you see how well the corrected pose
     # fits.
     #
-    # The two scans lie on each other ray for ray when a whole turn holds a
-    # whole number of rays. That is so for a ray every 0.25 degrees, because
-    # 360 / 0.25 = 1440. If not, a ray of this scan points up to half the angle
-    # between two rays beside the ray of the real scan.
+    # The node casts this scan from one pose. A sensor that moves takes its rays
+    # from many poses, so the two scans can then differ although the corrected
+    # pose is right. At 1 m/s and 10 scans a second that is up to 0.1 m.
+    #
+    # For a sensor that stands still, the two scans lie on each other ray for
+    # ray when a whole turn holds a whole number of rays. That is so for a ray
+    # every 0.25 degrees, because 360 / 0.25 = 1440. If not, a ray of this scan
+    # points up to half the angle between two rays beside the ray of the real
+    # scan.
     #
     # This scan costs one more cast per correction, and the matching does not
     # depend on it. Leave the name empty to publish nothing.
@@ -105,9 +110,14 @@
     estimate_frame_id:   "chord_localisation_amelioration/estimate"
     correction_frame_id: "chord_localisation_amelioration/corrected"
 
+    # The frame of the wheel odometry. Only corrects_sweep below uses it.
+    odom_frame_id: "odom"
+
     # How long the node waits, in seconds, for the transform tree to say where
     # the sensor sits on the robot. After that time the node gives up on this
-    # one correction. The next estimate gets a fresh try.
+    # one correction. The next estimate gets a fresh try. Each lookup of
+    # corrects_sweep below waits no longer than this, and without its answer
+    # the node still corrects the estimate.
     tf_lookup_timeout: 0.1
 
     # --------------------------------------------------------------------------
@@ -168,6 +178,50 @@
     # the highest harmonic, 64, plus two. The node also refuses a correction
     # when the scan's own spacing gives a number outside of 130 to 300000.
     size_scan: 0
+
+    # Corrects each scan for the motion of the sensor while it took the scan.
+    #
+    # A scanner takes its rays one after the other. When the sensor moves, every
+    # ray therefore starts from another place, and the scan comes out bent. For
+    # example, a sensor that drives at 1 m/s and scans 10 times a second is
+    # 0.1 m further on at the last ray than at the first one.
+    #
+    # On, the node takes that motion out of the scan, and the match gives the
+    # pose at the stamp of the scan. Off, the node matches the scan as it came.
+    # The pose is then roughly the one in the middle of the scan.
+    #
+    # The message with the pose carries the stamp of the estimate, which can
+    # differ from that of the scan. On, the node also adds the motion between
+    # the two stamps to the pose, so that the pose is the one at the stamp of
+    # its message. Off, it does not. At 1 m/s and 10 scans a second, with an
+    # estimate 0.05 s after the scan, the pose was 0.002 m off at its stamp
+    # with this on, and 0.018 m with it off.
+    #
+    # A scan whose time_increment is 0 is matched as it came, and its rays
+    # count as taken at its stamp. When your scanner turns, let the driver fill
+    # in the time_increment.
+    #
+    # The node reads the times of the rays from the scan itself. As the
+    # LaserScan message asks, the stamp has to be the time of the first ray, and
+    # time_increment the time from one ray to the next, in seconds. Look at one
+    # scan of your driver to check both. The time_increment times the number of
+    # rays has to be the time that the scanner takes for them.
+    #
+    # A driver that stamps a scan in the middle or at the end of its turn makes
+    # the corrected pose worse than without this setting, because the pose is
+    # then that of another time. At 1 m/s and 10 scans a second, a stamp at the
+    # last ray puts the pose 0.1 m off, against about 0.06 m without the
+    # correction. Set this to false for such a driver. Set it to false also for
+    # a scanner or a simulator that takes all rays at once and still fills in
+    # the time_increment.
+    #
+    # Both motions come from the wheel odometry. The node looks up in the
+    # transform tree where the sensor is in odom_frame_id at the first ray, at
+    # the last ray and at the stamp of the estimate. When the tree cannot say,
+    # the node leaves that motion out, and warns at most once every 10 s. It
+    # does not wait at all while the tree holds no route between the two frames
+    # at its newest time.
+    corrects_sweep: true
 
     # How far a match may move the pose away from the pose that it starts at,
     # which is the incoming estimate. xy_bound is the limit along x and along
@@ -241,7 +295,8 @@
     #
     # They were chosen in trials on simulated matches. In one trial of 18
     # changes to them, none moved the mean position error against a map by
-    # more than about 5 %, so there is little to gain from a change.
+    # more than about 5 %, so there is little to gain from a change. The trial
+    # did not change least_depth_share.
     # doc/chord_maintenance.md has the trial, and doc/chord.md explains the
     # method that these settings steer.
 
@@ -340,6 +395,27 @@
     last_stage_steps:     10
     last_stage_tries:     4
     last_stage_tolerance: 0.1
+
+    # When the last stage also finds out how deep in their cells the walls are.
+    #
+    # An occupied cell of 0.05 m says that a wall is somewhere in it, and not
+    # where. A mapping run marks all its cells by one rule, so the walls tend to
+    # stand at the same depth in their cells. The last stage therefore moves all
+    # walls together, by up to half a cell, to where they fit the scan best.
+    #
+    # Not every scan can say so. For a sensor that sees one wall only, or two
+    # walls that meet in a corner, deeper walls look the same as a place further
+    # away from them. The node therefore asks how much of what the depth does to
+    # the ranges no move of the sensor can do as well. It takes the squares of
+    # these changes of the ranges and adds them up over the rays that fit the
+    # map. When more than this share of the sum is left, it moves the walls.
+    # With 0.05 that is one part in twenty of the squares, or about 22 % of the
+    # changes themselves, because 0.22 * 0.22 is about 0.05.
+    #
+    # The noise of the scan has to be small enough too. When it leaves the depth
+    # uncertain by more than half a cell, the walls stay where the map draws
+    # them. Set this to 1.0 to leave them there always.
+    least_depth_share: 0.05
 
     # The pass mark of the check that range_noise switches on.
     #

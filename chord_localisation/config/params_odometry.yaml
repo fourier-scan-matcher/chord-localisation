@@ -118,13 +118,59 @@
     # warns that a match takes longer than the time between two scans.
     #
     # A number above the one that 0 gives gains nothing. Some directions then
-    # get no ray and stay empty.
+    # get no ray and stay empty, which weakens the correction of corrects_sweep.
+    # On a simulated drive with scans of 360 rays, the largest error was 31 mm
+    # with 720 and 4 mm with 0.
     #
     # The number must be 0, or from 130 to 300000, and the node refuses to
     # start with any other. The 130 comes from the schedule below: it is twice
     # the highest harmonic, 64, plus two. The node also skips, with a warning,
     # every scan whose own spacing gives a number outside of 130 to 300000.
     size_scan: 0
+
+    # Corrects each scan for the motion of the sensor while it took the scan.
+    #
+    # A scanner takes its rays one after the other. When the sensor moves, every
+    # ray therefore starts from another place, and the scan comes out bent. For
+    # example, a sensor that drives at 1 m/s and scans 10 times a second is
+    # 0.1 m further on at the last ray than at the first one.
+    #
+    # On, the node takes that motion out of the scan, and the pose that it
+    # publishes is the one at the stamp of the scan. Off, or for a scan whose
+    # time_increment is 0, the node matches the scan as it came. The pose is
+    # then roughly the one in the middle of the scan.
+    #
+    # The node reads the times of the rays from the scan itself. As the
+    # LaserScan message asks, the stamp has to be the time of the first ray, and
+    # time_increment the time from one ray to the next, in seconds. Look at one
+    # scan of your driver to check both. The time_increment times the number of
+    # rays has to be the time that the scanner takes for them.
+    #
+    # When the rays of a scan take more than twice the time since the scan
+    # before it, the time_increment is wrong or the stamps are uneven. An
+    # example is a time_increment in milliseconds. The node then warns with both
+    # times and matches the scan as it came. It does not see a smaller fault.
+    #
+    # A driver that stamps a scan at its last ray gives poses that are late by
+    # one turn of the scanner. Leave this on for such a driver, because the pose
+    # is further off without it. At 1 m/s and 10 scans a second the largest
+    # error of a simulated drive was 0.10 m with this on and 0.15 m with it off.
+    #
+    # Set this to false for a scanner or a simulator that takes all rays at once
+    # and still fills in the time_increment. On the same drive with such scans,
+    # the largest error was 0.051 m with this on and 0.004 m with it off.
+    #
+    # The motion during a scan is taken to be the motion between the two scans
+    # before it. The first two scans are therefore not corrected, so let the
+    # sensor stand still when the node starts. A simulated sensor that already
+    # drove at 1 m/s and turned at 0.5 rad/s at its first scan kept an error of
+    # about 0.06 m and 0.03 rad.
+    #
+    # The node takes a change of angle_min from one scan to the next for a turn
+    # of the sensor. In simulation, changes of up to 1 ray did no harm, and
+    # changes of up to 10 rays made the pose worse than with this set to false.
+    # Set this to false for a driver whose angle_min changes by more than 1 ray.
+    corrects_sweep: true
 
     # How far a match may move the pose away from the pose that it starts at.
     # xy_bound is the limit along x and along y, in metres. t_bound is the limit
@@ -186,8 +232,8 @@
     # keyframe_angle radians from it. With the values below, that is after
     # 0.50 m or after 5 degrees, whichever comes first. A sensor that drives
     # straight at 1 m/s and scans 10 times a second gets a new keyframe about
-    # every fifth scan. With either setting at 0, every scan that can be the
-    # keyframe becomes it.
+    # every fifth scan. With either setting at 0.0, every scan that can be
+    # the keyframe becomes it.
     #
     # A scan can be the keyframe when it sees a wall. The first one also has to
     # see enough, as keyframe_seen_share below says, and a later one needs
@@ -360,7 +406,7 @@
     tf_lookup_timeout: 0.1
 
     # The fastest that the sensor can move, in metres per second, and turn, in
-    # radians per second. 0 sets no limit.
+    # radians per second. 0.0 sets no limit.
     #
     # The node refuses a match that puts the sensor further from the last scan,
     # or turns it further, than these limits allow in the time between the

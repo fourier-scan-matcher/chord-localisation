@@ -294,6 +294,26 @@ class TestAmeliorationBehaviour(NodeCase):
         self.assert_recovered(self.harness.corrected,
                               room_scan(*true_sensor_pose()))
 
+    def test_a_scan_stamped_before_zero_is_refused_and_the_next_served(self):
+        """
+        Refuse a scan stamped before zero and correct the estimate after it.
+
+        A throw that escaped the correction would stop the node.
+        """
+        self.harness.call('start')
+        self.harness.publish_scan(BEFORE_ZERO)
+        self.harness.spin(0.5)
+        self.harness.clear()
+        self.harness.publish_estimate(SECOND, displaced((0.10, -0.08, 0.05)))
+        self.harness.spin(1.0)
+        self.assertEqual(self.harness.corrected, [])
+        response = self.harness.call('correct_once')
+        self.assertFalse(response.success)
+        self.assertIn('scan is stamped before zero', response.message)
+
+        self.assert_recovered(self.correct((0.10, -0.08, 0.05)),
+                              room_scan(*true_sensor_pose()))
+
     def test_a_scan_with_no_usable_range_is_refused(self):
         """Refuse a scan on which every ray is missing."""
         self.assertIn('range', self.refusal(ranges=[0.0] * SCAN_SIZE))

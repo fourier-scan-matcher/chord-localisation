@@ -29,6 +29,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -36,6 +37,7 @@
 #include <vector>
 
 #include <Eigen/Core>
+#include <Eigen/LU>
 #include <gtest/gtest.h>
 
 #include "rooms.hpp"
@@ -916,6 +918,50 @@ TEST(Solve, FitsNoWorseThanItsStart)
 }
 
 /**
+ * @brief A pass chooses its pose by the first limit, and the limit settles only
+ * after that. The start is the true pose, but 35 % of the ranges are too short.
+ * The end of the one stage then fits better than the start by the first limit,
+ * and worse by the limit that settles at the start. The test computes the first
+ * limit as FitsNoWorseThanItsStart does, and takes the other one from the noise
+ * of the right rays.
+ */
+TEST(Solve, ChoosesPoseBeforeLimitSettles)
+{
+  Parameters parameters;
+  parameters.schedule = {parameters.schedule.back()};
+  parameters.last_stage_steps = 0;
+  const Pose truth{2.6, 1.9, 0.4};
+  const double range_noise_m = 0.03;
+  const double shortening_m = 0.2;
+  const std::size_t short_ray_count = 35 * ray_count / 100;
+  const double limit_at_start_m = parameters.limit_deviations * range_noise_m;
+  const std::size_t draws = 100;
+  std::mt19937_64 engine(1);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(parameters, ray_count);
+
+  for (std::size_t i = 0; i < draws; ++i)
+  {
+    std::vector<double> scan = cleanScan(truth);
+    for (std::size_t ray = 0; ray < short_ray_count; ++ray)
+    {
+      scan[first_wrong_ray + ray] -= shortening_m;
+    }
+    addNoise(scan, noise, engine);
+    const Estimate estimate = estimator.solve(scan, {irregularRoom()}, truth,
+      truth);
+    const double first_limit_m = std::min(
+      limitOf(scan, estimate.scan, parameters),
+      limitOf(scan, cleanScan(truth), parameters));
+
+    EXPECT_LT(limitedCost(scan, estimate.scan, first_limit_m),
+      limitedCost(scan, cleanScan(truth), first_limit_m)) << "draw " << i;
+    EXPECT_GT(limitedCost(scan, estimate.scan, limit_at_start_m),
+      limitedCost(scan, cleanScan(truth), limit_at_start_m)) << "draw " << i;
+  }
+}
+
+/**
  * @brief The last stage takes a step that is too short for the stages. From
  * half the step at which a stage ends beside the true pose, solve ends at less
  * than a tenth of that distance. A few ranges far too long do not change
@@ -1082,6 +1128,301 @@ TEST(Solve, HasNoCovarianceFromThreeRays)
     .covariance.has_value());
 }
 
+/** @brief Returns the covariance of a pose that the rays of a scan within a
+ * list fix, from their noise and from the central differences of the cast by
+ * the pose. It is that of a least-squares fit of the pose to these rays. */
+Eigen::Matrix3d covarianceOfFit(const Pose& pose,
+  const std::vector<std::size_t>& rays, double range_noise_m)
+{
+  const double step = 1e-5;
+  const std::vector<std::vector<double>> after{
+    cleanScan({pose.x + step, pose.y, pose.heading}),
+    cleanScan({pose.x, pose.y + step, pose.heading}),
+    cleanScan({pose.x, pose.y, pose.heading + step})};
+  const std::vector<std::vector<double>> before{
+    cleanScan({pose.x - step, pose.y, pose.heading}),
+    cleanScan({pose.x, pose.y - step, pose.heading}),
+    cleanScan({pose.x, pose.y, pose.heading - step})};
+  Eigen::Matrix3d information = Eigen::Matrix3d::Zero();
+  for (const std::size_t ray : rays)
+  {
+    Eigen::Vector3d change;
+    for (std::size_t i = 0; i < after.size(); ++i)
+    {
+      change[static_cast<Eigen::Index>(i)] =
+        (after[i][ray] - before[i][ray]) / (2.0 * step);
+    }
+    information += change * change.transpose();
+  }
+  return range_noise_m * range_noise_m * information.inverse();
+}
+
+/** @brief The share of the rays that end at something before the walls, and
+ * the share that end at a wall which moved back. */
+struct WrongShares
+{
+  double hidden;
+  double moved;
+};
+
+class SolveWithUnexplainedRays : public ::testing::TestWithParam<WrongShares>
+{
+};
+
+/**
+ * @brief The pose stays within four deviations of the noise when the reference
+ * does not explain a block of the rays, here up to 45 % of them. The deviation
+ * is that of a least-squares fit to the other rays alone.
+ *
+ * @details The wrong rays widen the limit that the median of all range
+ * differences gives. At 45 % the median is the quantile 0.5 / 0.55 of the sizes
+ * of the right ones, which is 1.69 deviations of the noise in place of 0.67.
+ * The limit is then 10 deviations in place of 4, and the wall that moved lies
+ * right there. It pulls the pose unless the last stage takes its limit from the
+ * rays within the limit. Half of all rays is where every such rule breaks down.
+ */
+TEST_P(SolveWithUnexplainedRays, StaysWithinNoiseOfOtherRays)
+{
+  const Pose truth{2.6, 1.9, 0.4};
+  const double range_noise_m = 0.01;
+  const double hidden_by_m = 1.0;
+  const double median_at_most_wrong = 1.69;
+  const Parameters parameters;
+  const double moved_by_m = parameters.limit_deviations * median_to_deviation *
+    median_at_most_wrong * range_noise_m;
+  const double deviations = 4.0;
+  const std::size_t draws = 100;
+  const std::size_t first_wrong = 60;
+  const auto raysOf = [](double share)
+  {
+    return static_cast<std::size_t>(share * static_cast<double>(ray_count));
+  };
+  const std::size_t first_moved = first_wrong + raysOf(GetParam().hidden);
+  const std::size_t first_right = first_moved + raysOf(GetParam().moved);
+  std::vector<double> disturbed = cleanScan(truth);
+  std::vector<std::size_t> right_rays;
+  for (std::size_t ray = 0; ray < ray_count; ++ray)
+  {
+    const bool is_right = ray < first_wrong || ray >= first_right;
+    if (is_right)
+    {
+      right_rays.push_back(ray);
+      continue;
+    }
+    disturbed[ray] += ray < first_moved ? -hidden_by_m : moved_by_m;
+  }
+  const Eigen::Matrix3d covariance =
+    covarianceOfFit(truth, right_rays, range_noise_m);
+  const double limit_m =
+    deviations * std::sqrt(covariance(0, 0) + covariance(1, 1));
+  const double limit_rad = deviations * std::sqrt(covariance(2, 2));
+  std::mt19937_64 engine(5);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(parameters, ray_count);
+
+  for (std::size_t i = 0; i < draws; ++i)
+  {
+    SCOPED_TRACE(i);
+    std::vector<double> scan = disturbed;
+    addNoise(scan, noise, engine);
+    expectPose(estimator.solve(scan, {irregularRoom()}, truth, truth).pose,
+      truth, limit_m, limit_rad);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(Shares, SolveWithUnexplainedRays, ::testing::Values(
+  WrongShares{0.0, 0.0}, WrongShares{0.2, 0.0}, WrongShares{0.4, 0.0},
+  WrongShares{0.4, 0.05}));
+
+/** @brief Returns a room with every wall moved inwards. Each corner goes to
+ * where the two moved walls cross. */
+Polygon withWallsInwards(const Polygon& room, double depth_m)
+{
+  const auto inwardNormal = [&room](std::size_t tail)
+  {
+    const Point& from = room[tail % room.size()];
+    const Point& to = room[(tail + 1) % room.size()];
+    const double length = std::hypot(to.x - from.x, to.y - from.y);
+    return Point{(from.y - to.y) / length, (to.x - from.x) / length};
+  };
+  Polygon moved;
+  for (std::size_t i = 0; i < room.size(); ++i)
+  {
+    const Point before = inwardNormal(i + room.size() - 1);
+    const Point after = inwardNormal(i);
+    const double scale =
+      depth_m / (1.0 + before.x * after.x + before.y * after.y);
+    moved.push_back({room[i].x + scale * (before.x + after.x),
+      room[i].y + scale * (before.y + after.y)});
+  }
+  return moved;
+}
+
+/** @brief Returns the irregular room with every wall moved inwards. */
+Polygon roomWithWallsInwards(double depth_m)
+{
+  return withWallsInwards(irregularRoom(), depth_m);
+}
+
+/** @brief Returns the irregular room with a row of pilasters along every wall.
+ * They stand out from the wall by a height, and are as wide as the parts of the
+ * wall between them. */
+Polygon roomWithPilasters(double height_m)
+{
+  const std::size_t pilasters_per_wall = 4;
+  const double width = 0.5;
+  const Polygon room = irregularRoom();
+  Polygon with_pilasters;
+  for (std::size_t i = 0; i < room.size(); ++i)
+  {
+    const Point& from = room[i];
+    const Point& to = room[(i + 1) % room.size()];
+    const double length = std::hypot(to.x - from.x, to.y - from.y);
+    const Point inwards{(from.y - to.y) / length, (to.x - from.x) / length};
+    const auto corner = [&](double pilasters, double out_m)
+    {
+      const double share = pilasters / static_cast<double>(pilasters_per_wall);
+      return Point{std::lerp(from.x, to.x, share) + out_m * inwards.x,
+        std::lerp(from.y, to.y, share) + out_m * inwards.y};
+    };
+    with_pilasters.push_back(from);
+    for (std::size_t j = 0; j < pilasters_per_wall; ++j)
+    {
+      const double start = static_cast<double>(j) + 0.5 * (1.0 - width);
+      const double end = start + width;
+      with_pilasters.insert(with_pilasters.end(), {corner(start, 0.0),
+        corner(start, height_m), corner(end, height_m), corner(end, 0.0)});
+    }
+  }
+  return with_pilasters;
+}
+
+/** @brief How far the walls of a reference may lie from their drawn place in
+ * the tests of the depth, in metres. */
+constexpr double depth_bound_m = 0.025;
+
+class SolveWithDeeperWalls : public ::testing::TestWithParam<double>
+{
+};
+
+/**
+ * @brief When all walls lie one depth behind or before their drawn place, the
+ * last stage finds that depth and the true pose, both to within the step at
+ * which a stage ends. Without a bound on the depth it finds no depth, and its
+ * pose is further off. The test moves the drawn walls by the depth.
+ */
+TEST_P(SolveWithDeeperWalls, FindsDepthAndTruePose)
+{
+  const Parameters parameters;
+  const double depth_m = GetParam();
+  const Pose truth{2.6, 1.9, 0.4};
+  const Pose start{2.7, 1.8, 0.3};
+  Reference reference{roomWithWallsInwards(depth_m)};
+  JointEstimator estimator(parameters, ray_count);
+
+  const Estimate without_depth =
+    estimator.solve(cleanScan(truth), reference, start, start);
+  reference.depth_bound_m = depth_bound_m;
+  const Estimate with_depth =
+    estimator.solve(cleanScan(truth), reference, start, start);
+
+  EXPECT_FALSE(without_depth.depth_m.has_value());
+  ASSERT_TRUE(with_depth.depth_m.has_value());
+  EXPECT_NEAR(*with_depth.depth_m, depth_m, parameters.step_epsilon_xy_m);
+  expectPoseOfStages(with_depth.pose, truth);
+  EXPECT_LT(positionDifference(with_depth.pose, truth),
+    positionDifference(without_depth.pose, truth));
+}
+
+INSTANTIATE_TEST_SUITE_P(Depths, SolveWithDeeperWalls,
+  ::testing::Values(0.02, 0.01, -0.01, -0.02));
+
+/** @brief The first step of the last stage cuts jumps by the limit that is left
+ * after the depth, and the expected values are the true pose and the depth by
+ * which the test moves the drawn walls. */
+TEST(Solve, CutsJumpsByLimitLeftAfterDepth)
+{
+  Parameters parameters;
+  parameters.steps_per_stage = 0;
+  parameters.last_stage_steps = 1;
+  const double depth_m = 0.02;
+  const double height_m = 0.08;
+  const double shift_m = 0.002;
+  const double largest_share = 0.1;
+  const std::size_t start_count = 36;
+  const Pose truth{2.6, 1.9, 0.4};
+  const Polygon room = roomWithPilasters(height_m);
+  const std::vector<double> scan = scanAt(truth, room, ray_count);
+  Reference reference{withWallsInwards(room, depth_m)};
+  reference.depth_bound_m = depth_bound_m;
+  JointEstimator estimator(parameters, ray_count);
+
+  double sum_m = 0.0;
+  for (std::size_t i = 0; i < start_count; ++i)
+  {
+    const double bearing = static_cast<double>(i) * raySpacing(start_count);
+    const Pose start{truth.x + shift_m * std::cos(bearing),
+      truth.y + shift_m * std::sin(bearing), truth.heading};
+    sum_m += positionDifference(
+      estimator.solve(scan, reference, start, start).pose, truth);
+  }
+
+  EXPECT_LT(sum_m / static_cast<double>(start_count),
+    largest_share * shift_m);
+}
+
+/** @brief The depth of a result stays within the bound when the walls lie twice
+ * as deep as the bound allows. */
+TEST(Solve, KeepsDepthWithinBound)
+{
+  const Pose truth{2.6, 1.9, 0.4};
+  Reference reference{roomWithWallsInwards(2.0 * depth_bound_m)};
+  reference.depth_bound_m = depth_bound_m;
+
+  const Estimate estimate = JointEstimator(Parameters{}, ray_count).solve(
+    cleanScan(truth), reference, truth, truth);
+
+  ASSERT_TRUE(estimate.depth_m.has_value());
+  EXPECT_LE(std::abs(*estimate.depth_m), depth_bound_m + rounding);
+}
+
+/**
+ * @brief A result has no depth when the scan sees walls on one side only, where
+ * a move of the sensor towards them looks the same as a depth. The walls that
+ * the reference knows are one wall, or two that meet at a corner. The same
+ * scans give a depth when the reference knows all walls.
+ */
+TEST(Solve, HasNoDepthFromWallsOnOneSide)
+{
+  const Pose truth{2.6, 1.9, 0.4};
+  const double depth_m = 0.02;
+  const double range_noise_m = 0.01;
+  const std::size_t draws = 50;
+  const std::vector<std::size_t> all_but_one_wall{0, 2, 3, 4};
+  const std::vector<std::size_t> all_but_corner{0, 3, 4};
+  std::mt19937_64 engine(3);
+  std::normal_distribution<double> noise(0.0, range_noise_m);
+  JointEstimator estimator(Parameters{}, ray_count);
+
+  for (std::size_t i = 0; i < draws; ++i)
+  {
+    SCOPED_TRACE(i);
+    std::vector<double> scan = cleanScan(truth);
+    addNoise(scan, noise, engine);
+    const auto hasDepth = [&](const std::vector<std::size_t>& gaps)
+    {
+      Reference reference{roomWithWallsInwards(depth_m), gaps};
+      reference.depth_bound_m = depth_bound_m;
+      return estimator.solve(scan, reference, truth, truth)
+        .depth_m.has_value();
+    };
+
+    EXPECT_FALSE(hasDepth(all_but_one_wall));
+    EXPECT_FALSE(hasDepth(all_but_corner));
+    EXPECT_TRUE(hasDepth({}));
+  }
+}
+
 /** @brief A match takes no restart when its first result passes the test. */
 TEST(Match, TakesNoRestartWhenFirstResultPasses)
 {
@@ -1155,6 +1496,28 @@ TEST_F(MatchOfOneStep, TakesPosesFromSourceInOrder)
 
   EXPECT_EQ(estimate.restarts, taken_up_to_truth);
   EXPECT_EQ(restarts.taken(), taken_up_to_truth);
+  expectPoseOfStages(estimate.pose, truth_);
+}
+
+/** @brief The depth of a restarted match is that of the pose it returns. The
+ * walls lie deeper than drawn, and only the restart from the true pose passes
+ * the acceptance test. */
+TEST_F(MatchOfOneStep, GivesDepthOfAcceptedRestart)
+{
+  const double depth_m = 0.02;
+  const double noise_m = 0.3 * depth_m;
+  Parameters parameters = parameters_;
+  parameters.last_stage_steps = 1;
+  Reference reference{roomWithWallsInwards(depth_m)};
+  reference.depth_bound_m = depth_bound_m;
+  ListedRestarts restarts({truth_});
+
+  const Estimate estimate = JointEstimator(parameters, ray_count).match(
+    cleanScan(truth_), reference, initial_, noise_m, restarts.source()).value();
+
+  ASSERT_EQ(estimate.restarts, 1u);
+  ASSERT_TRUE(estimate.depth_m.has_value());
+  EXPECT_NEAR(*estimate.depth_m, depth_m, Parameters{}.step_epsilon_xy_m);
   expectPoseOfStages(estimate.pose, truth_);
 }
 
@@ -1346,12 +1709,31 @@ TEST(Match, SeveralEarlierScansLowerErrorFromNoise)
   EXPECT_LT(std::sqrt(sum_three), largest_share * std::sqrt(sum_one));
 }
 
+/** @brief The mean of a number of errors and the standard error of that mean,
+ * which comes from the scatter of the errors. */
+struct MeanError
+{
+  double mean;
+  double standard_error;
+};
+
+/** @brief Returns the mean of errors and its standard error. */
+MeanError meanErrorOf(const std::vector<double>& errors)
+{
+  const double count = static_cast<double>(errors.size());
+  const double mean = std::reduce(errors.begin(), errors.end()) / count;
+  const double squares = std::transform_reduce(errors.begin(), errors.end(),
+    0.0, std::plus<>(),
+    [mean](double error) { return (error - mean) * (error - mean); });
+  return {mean, std::sqrt(squares / (count - 1.0) / count)};
+}
+
 /**
  * @brief An edge between two walls of an earlier scan does not pull the
  * estimate. The truth lies where it sees past the end of the partition, which
- * the earlier scan did not. With the jumps of the ring the RMS error of 200
- * noisy draws is at most 0.9 of that with a ring whose jumps are taken away.
- * The draws give 0.83.
+ * the earlier scan did not. The noise scatters the results but has the mean 0.
+ * So the mean error at a right angle to the partition is 0 to within three
+ * standard errors, and it is not when the jumps of the ring are taken away.
  */
 TEST(Match, IsNotPulledByEdgeBetweenTwoWalls)
 {
@@ -1359,36 +1741,39 @@ TEST(Match, IsNotPulledByEdgeBetweenTwoWalls)
   const double range_noise_m = 0.03;
   const Pose earlier{1.0, 1.2, 0.3};
   const Pose truth{1.0, 1.01, 0.3};
-  const std::size_t draws = 200;
-  const double largest_share = 0.9;
+  const std::size_t draws = 1000;
+  const double deviations = 3.0;
   std::mt19937_64 engine(7);
   std::normal_distribution<double> noise(0.0, range_noise_m);
   const auto noisyScan = [&](const Pose& pose)
   {
     std::vector<double> scan = scanAt(pose, roomWithPartition(), ray_count);
-    std::ranges::for_each(scan, [&](double& range) { range += noise(engine); });
+    addNoise(scan, noise, engine);
     return scan;
   };
   JointEstimator estimator(parameters, ray_count);
 
-  double sum_with_jumps = 0.0;
-  double sum_without = 0.0;
+  std::vector<double> errors_with_jumps;
+  std::vector<double> errors_without;
   for (std::size_t i = 0; i < draws; ++i)
   {
     const Reference ring =
       scanToReference(noisyScan(earlier), earlier, parameters);
     const Reference without_jumps{ring.outline, ring.gaps, ring.ring_starts};
     const std::vector<double> scan = noisyScan(truth);
-    const auto squaredError = [&](const Reference& reference)
+    const auto errorAgainst = [&](const Reference& reference)
     {
-      return std::pow(positionDifference(estimator.match(scan, reference,
-        earlier, std::nullopt, {}).value().pose, truth), 2);
+      return estimator.match(scan, reference, earlier, std::nullopt, {})
+        .value().pose.x - truth.x;
     };
-    sum_with_jumps += squaredError(ring);
-    sum_without += squaredError(without_jumps);
+    errors_with_jumps.push_back(errorAgainst(ring));
+    errors_without.push_back(errorAgainst(without_jumps));
   }
 
-  EXPECT_LT(std::sqrt(sum_with_jumps), largest_share * std::sqrt(sum_without));
+  const MeanError with_jumps = meanErrorOf(errors_with_jumps);
+  const MeanError without = meanErrorOf(errors_without);
+  EXPECT_LE(std::abs(with_jumps.mean), deviations * with_jumps.standard_error);
+  EXPECT_GT(std::abs(without.mean), deviations * without.standard_error);
 }
 
 /**

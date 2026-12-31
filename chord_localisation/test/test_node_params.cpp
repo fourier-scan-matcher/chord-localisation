@@ -283,6 +283,11 @@ TEST(NodeParameters, AFrameNameBeginningWithASlashIsRefused)
 
   EXPECT_THROW(
     Interface{inAmeliorationModeWith({
+        rclcpp::Parameter("odom_frame_id", "/odom")})},
+    std::invalid_argument);
+
+  EXPECT_THROW(
+    Interface{inAmeliorationModeWith({
         rclcpp::Parameter("estimate_frame_id", "")})},
     std::invalid_argument);
 }
@@ -394,6 +399,16 @@ TEST(NodeParameters, ANegativeNoiseIsRefused)
   EXPECT_THROW(
     Interface{inAmeliorationModeWith({map_noise})}, std::invalid_argument);
   EXPECT_NO_THROW(startAndStop(inOdometryModeWith({map_noise})));
+}
+
+/** @brief A share of the depth below zero is refused in amelioration mode, the
+ * only mode that reads it. */
+TEST(NodeParameters, ANegativeShareOfTheDepthIsRefused)
+{
+  const rclcpp::Parameter share("least_depth_share", -0.1);
+  EXPECT_THROW(
+    Interface{inAmeliorationModeWith({share})}, std::invalid_argument);
+  EXPECT_NO_THROW(startAndStop(inOdometryModeWith({share})));
 }
 
 /** @brief A setting of the estimate below its least value is refused in both

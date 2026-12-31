@@ -2,7 +2,7 @@
 
 This page gives the reasons behind several settings and the measurements that support them. The tables of the settings of the node, each with its meaning and its default, are in [Parameters](../README.md#parameters) in the README. The table of the settings of the CHORD estimate is [at the end of this page](#settings-of-the-chord-estimate), and [The settings](chord_maintenance.md#the-settings) on the maintenance page gives the reason for each of their defaults.
 
-"Measured" means that it was measured in simulation. "Derived" means that it follows by arithmetic from other statements.
+"Measured" means that it was measured in simulation. "Derived" means that it follows by arithmetic from other statements. "Read from the code" means that nobody has measured it.
 
 ## The two parameter files
 
@@ -36,11 +36,11 @@ If you run both modes at once, give the odometry node this copy too, with `param
 
 ## Frame ids and topic names
 
-Write frame ids without a leading slash, because tf2 rejects one. The node checks this for `odom_frame_id` and for the four frames of amelioration mode. In odometry mode it does not check `global_frame_id`, `base_frame_id` and `lo_frame_id`. It also checks every topic name of its mode, and refuses to start on one that no topic can have.
+Write frame ids without a leading slash, because tf2 rejects one. The node checks this for the four frames of amelioration mode, and for `odom_frame_id` when a setting of its mode uses that frame. In odometry mode it does not check `global_frame_id`, `base_frame_id` and `lo_frame_id`. It also checks every topic name of its mode, and refuses to start on one that no topic can have.
 
 ## How the rays of a scan are laid out
 
-In both modes, each ray of a scan is laid out over a whole turn by its own angle, which is `angle_min` plus the number of the ray times `angle_increment`. A direction that the sensor does not cover counts as missing. So does a range that is not finite, or that lies outside `range_min` to `range_max`. A missing ray takes no part in a match. [Sensors that do not see a whole turn](non-panoramic.md) says what a sensor loses that does not cover all directions. Only in the early stages of a match are short runs of missing rays bridged by a straight wall, as `widest_bridge` says.
+In both modes, each ray of a scan is laid out over a whole turn by its own angle, which is `angle_min` plus the number of the ray times `angle_increment`. A direction that the sensor does not cover counts as missing. So does a range that is not finite, or that lies outside `range_min` to `range_max`. A missing ray takes no part in a match. [Sensors that do not see a whole turn](non-panoramic.md) says what a sensor loses that does not cover all directions. Only in the early stages of a match are short runs of missing rays bridged by a straight wall, as `widest_bridge` says. With `corrects_sweep` on, the end-points are laid out a second time, where a sensor that stands still would see them.
 
 ## `size_scan`
 
@@ -50,11 +50,66 @@ The matcher does not use a scan as the sensor sends it. It first copies the scan
 
 With 0 the node keeps the sensor's own spacing. For example, a sensor that sends a ray every 0.25 degrees is matched at 1440 rays, because 360 / 0.25 = 1440 (derived). In odometry mode the first keyframe settles the number, and later scans are laid out at it. In amelioration mode every correction settles its own number.
 
-Any other value lays every scan out at that many rays. A lower value makes a match faster and coarser. With 720 in the example, two rays of the sensor fall on each direction, and only the ray that points closest to that direction is kept. A value above the one that 0 gives gains nothing, because some directions then get no ray and stay empty.
+Any other value lays every scan out at that many rays. A lower value makes a match faster and coarser. With 720 in the example, two rays of the sensor fall on each direction, and only the ray that points closest to that direction is kept. A value above the one that 0 gives gains nothing, because some directions then get no ray and stay empty. In odometry mode it also weakens the correction of [`corrects_sweep`](#corrects_sweep), which reads the slope of a wall from the directions on both sides of a ray, and finds none when one of them is empty (read from the code). On a simulated drive at 1 m/s and 0.5 rad/s, with scans of 360 rays, the largest position error was 31 mm with 720 and 4 mm with 0 (measured).
 
 The least value is twice the highest harmonic of `schedule` plus two, which is 130 with the default schedule, and the greatest value is 300000. The node refuses to start on a value outside of that. The same two numbers bound the rays to a whole turn that the scan itself has, whatever `size_scan` is, and a scan outside of them is refused.
 
 When a match takes longer than the time between its inputs, the node says so, at most every ten seconds, and names this setting.
+
+## `corrects_sweep`
+
+A scanner takes its rays one after the other. When the sensor moves, each ray starts from another place, and the scan comes out bent. With `corrects_sweep` on, the node takes that motion out of the scan before the match. The published pose is then the one at the stamp of the scan in odometry mode, and the one at the stamp of the estimate in amelioration mode. With the setting off, it is about the one in the middle of the scan. The setting is on by default in both modes. [How CHORD works](chord.md#a-scanner-that-moves-during-a-scan) explains the method.
+
+Each mode has its own source for the motion during a scan. Odometry mode takes the motion between its last two poses. Amelioration mode reads the wheel odometry from the transform tree, see [The motion of the sensor](input-and-output.md#the-motion-of-the-sensor). When a mode does not know the motion, it matches the scan as it came.
+
+The correction needs the right times in each scan. The stamp has to be the time of the first ray, and `time_increment` the time from one ray to the next, in seconds. [The times in the scans of a driver](troubleshooting.md#the-times-in-the-scans-of-a-driver) shows how to check both.
+
+The table gives the position error of the published pose for drivers that write other values (all measured). The simulated sensor drove at 1 m/s and turned at 0.5 rad/s. It gave 10 scans per second with 360 rays and a range noise of 1 cm. The error of odometry mode is the largest one over 149 scans, on a drive that began at rest. The error of amelioration mode is the mean over six poses.
+
+| What the driver writes | Odometry, off | Odometry, on | Amelioration, off | Amelioration, on |
+| --- | --- | --- | --- | --- |
+| The right values | 0.051 m | 0.007 m | 0.042 m | 0.001 m |
+| The stamp of the last ray | 0.150 m | 0.102 m | 0.063 m | 0.100 m |
+| The stamp of the middle of the turn | 0.102 m | 0.057 m | 0.018 m | 0.051 m |
+| A `time_increment` half as large as the right one | 0.051 m | 0.024 m | 0.041 m | 0.019 m |
+| A `time_increment` twice as large as the right one | 0.051 m | 0.060 m | 0.042 m | 0.045 m |
+| A `time_increment` in milliseconds | 0.051 m | 0.051 m, with a warning | 0.042 m | 0.042 m, after a wait of 0.1 s |
+| A `time_increment` in microseconds | 0.051 m | 0.051 m, with a warning | 0.042 m | 0.042 m, after a wait of 0.1 s |
+| An `angle_min` that varies by up to 1 ray | 0.053 m | 0.020 m | not measured | not measured |
+| An `angle_min` that varies by up to 10 rays | 0.053 m | 0.126 m | not measured | not measured |
+
+A driver may stamp a scan at its last ray. The pose is then late by one turn of the scanner, which is 0.1 m at 1 m/s and 10 scans per second. In amelioration mode this is worse than no correction, with 0.100 m against 0.063 m. The remedy is to correct the stamp in the driver. If you cannot do that, set `corrects_sweep` to `false` in amelioration mode. In odometry mode, leave it on. The error is larger there with the setting off, with 0.150 m against 0.102 m. The same holds for a driver that stamps the middle of the turn.
+
+A scanner or a simulator may take all rays at once and still fill in `time_increment`. The node then takes out a motion that is not in the scan. On the drive of the table the largest error in odometry mode was 0.051 m with the setting on and 0.004 m with it off (measured). Set it to `false` for such scans, in both modes.
+
+In amelioration mode, a match with the setting on gives the pose at the stamp of the scan, and the corrected pose goes out with the stamp of the estimate. The two stamps are the same when the estimate was made from that scan. An estimate from another source, such as a filter that publishes at its own rate, can have another stamp than the scan. The node then adds the motion of the wheel odometry between the two stamps to the pose. It also takes the same motion off the estimate before the match, so that `xy_bound` and `t_bound` lie around the place of the sensor at the scan. A jump of the wheel odometry between the two stamps goes into the pose, so the wheel odometry may not jump. With the setting off the node does neither. The match then gives the pose at about the middle of the scan, and only `time_increment` could say when that is. With the setting off the node does not read this field, because the setting is there for drivers that write it wrongly.
+
+The next table gives the mean position error over six poses at the stamp of the message, at 1 m/s, 0.5 rad/s and 10 scans per second (measured).
+
+| The estimate comes after the scan by | Off | On |
+| --- | --- | --- |
+| -0.05 s | 0.091 m | 0.002 m |
+| 0.00 s | 0.042 m | 0.001 m |
+| 0.02 s | 0.024 m | 0.001 m |
+| 0.03 s | 0.016 m | 0.002 m |
+| 0.05 s | 0.018 m | 0.002 m |
+| 0.10 s | 0.064 m | 0.002 m |
+| 0.15 s | 0.113 m | 0.002 m |
+| 0.20 s | 0.149 m | 0.001 m |
+
+The node takes the pose to hold at the stamp of the scan in two cases. In the first one it took the motion out of the scan. In the second one `time_increment` is 0, which says that all rays were taken at the stamp. Some drivers leave `time_increment` at 0 although their scanner turns. The pose then holds about in the middle of the turn, and the node carries it from the wrong time. With an estimate 0.05 s after such a scan the pose was 0.041 m off with the setting on and 0.019 m with it off (measured). With an estimate 0.10 s after it, the pose was 0.041 m off with the setting on and 0.063 m with it off (measured). The remedy is to fill in `time_increment` in the driver.
+
+Without the wheel odometry the node cannot carry the pose. It then warns, and the corrected pose is the one at the time of the scan, see [A correction without the wheel odometry](troubleshooting.md#a-correction-without-the-wheel-odometry).
+
+In odometry mode the node checks the size of `time_increment`. When the rays of a scan take more than twice the time since the scan before it, `time_increment` is wrong or the stamps are uneven. The node then warns with both times and matches the scan as it came. This finds a value in milliseconds or microseconds, and the poses are then those with the setting off. Without the check, a value 2.5 times as large as the right one put the pose up to 1.6 m off, and one in milliseconds up to 3.9 m (measured). The check allows twice the time because the stamps of some drivers jitter. On one truck a scan with the right times took up to 1.59 times the time between two stamps (measured).
+
+A scan with the right times loses its correction too when its stamp comes too soon after the one before it. Its pose is then the one near the middle of the scan and not the one at the stamp, so it lies about half a turn of the scanner ahead. The next pose is back at its stamp. The velocity on `lo_topic` follows both steps. On a simulated drive at 1 m/s with 10 scans per second, one scan was matched as it came. The poses of the scan before it, of that scan and of the next two were 1, 39, 13 and 4 mm off. The velocities were 1.00, 1.39, 0.74 and 0.90 m/s (all measured).
+
+The check compares a scan only with the stamp before it. After a gap or a lost scan that stamp lies further back, and a larger fault passes. With 20 % of the scans lost, values 2.5, 3 and 3.9 times as large as the right one gave 0.121, 0.116 and 0.204 m, against 0.032 m with the setting off (measured). After 60 s without scans, a value in milliseconds passed for one scan. The velocity of the next scan was then 1.30 m/s, against 0.99 m/s with the setting off (measured). The pose can be off too. A node was stopped for 120 s while the sensor moved by 0.15 m, and its next scan came with a value in milliseconds. The pose of that scan was 78 mm off, against 35 mm with the setting off, and the pose after it was 34 mm off in both cases (measured). When a stamp repeats or jumps back, the node checks nothing, but it then matches the scan as it came. The one exception is a scan that repeats the stamp of a scan which `max_speed` or `max_turn_rate` has just refused. The node corrects it with the times that it carries. With a value in milliseconds such a scan got no pose (measured).
+
+The check does not see a value that is too large by less than a factor of 2, nor one that is too small or negative. A value twice as large as the right one gave 0.060 m, which is more than the 0.051 m with the setting off. The factor at which the odometry begins to run away depends on the rays that carry the match. The 2.5 is a figure of this one simulated drive, and another place can have a lower one. Amelioration mode has no such check. There, milliseconds and microseconds make the node ask for the wheel odometry of a time that has not come yet. The node waits for `tf_lookup_timeout`, warns, and matches the scan as it came. Correct the value in the driver, or set `corrects_sweep` to `false`.
+
+An `angle_min` that changes from scan to scan is a known limit of odometry mode. The node takes the change for a turn of the sensor and corrects the next scan by it. With changes of up to 10 rays the error was 0.126 m, against 0.053 m with the setting off. With changes of up to 1 ray the correction still helped. No value between the two was measured. Set `corrects_sweep` to `false` for a driver with larger changes than that. Amelioration mode lays out each scan on its own, so such a change does no harm there (read from the code).
 
 ## `range_noise`
 
@@ -74,15 +129,15 @@ The start of a match decides whether the match can succeed, because the result n
 
 ## `covariance_source`
 
-With `covariance_source: match`, the covariance is that of the pose of the robot in x, y and yaw. It says how far the noise of the ranges moves the pose. It takes the map as right, so it does not cover the errors of the map. When a match has no covariance, the squares of `xy_bound` and `t_bound` stand on the diagonal, as in odometry mode.
+With `covariance_source: match`, the covariance is that of the pose of the robot in x, y and yaw. It says how far the noise of the ranges moves the pose. It takes the map as right, so it does not cover the errors of the map. In amelioration mode it also takes the motion of the wheels between the stamp of the scan and that of the estimate as right. When a match has no covariance, the squares of `xy_bound` and `t_bound` stand on the diagonal, as in odometry mode.
 
 ## Walls and unknown cells of the map
 
-A wall runs through the middle of the blocked cells, because a grid does not say where in a cell the surface lies. No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
+A wall runs as a straight line through the middles of its blocked cells, at any angle to the rows, because a grid does not say where in a cell the surface lies. A match can then move all walls together by up to half a cell, see `least_depth_share` in [Settings of the CHORD estimate](#settings-of-the-chord-estimate). No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
 
 ## Settings of the CHORD estimate
 
-These settings belong to the matching method, and both modes read them. You should not need to change them, which is why they stand last on this page and in both shipped files. The defaults are those of the library, both shipped files hold the same values, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. [The settings](chord_maintenance.md#the-settings) gives the trial and the reason for each default.
+These settings belong to the matching method. Both modes read them, except `least_depth_share`, which only amelioration mode reads and which stands only in its shipped file. You should not need to change them, which is why they stand last on this page and in the shipped files. The defaults are those of the library, both shipped files hold the same values for the settings that they share, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. That trial did not change `least_depth_share`. [The settings](chord_maintenance.md#the-settings) gives the trial and the reason for each default.
 
 | Parameter | Description | Default |
 | --- | --- | --- |
@@ -102,5 +157,6 @@ These settings belong to the matching method, and both modes read them. You shou
 | `last_stage_steps` | The most steps of the last stage, which comes after the schedule and compares the ranges themselves. | 10 |
 | `last_stage_tries` | How often one step of the last stage is solved before that stage ends. | 4 |
 | `last_stage_tolerance` | The last stage ends at a step shorter than this share of the standard deviation of the result. With 0.1 and a result that is certain to 2 mm, that is a step of less than 0.2 mm. | 0.1 |
+| `least_depth_share` | Read in amelioration mode only. The last stage can move all walls of the map together by up to half a cell, because a cell does not say where in it the wall stands. It does so when two conditions hold. The first one is about what such a move of the walls does to the ranges, as a sum of squares over the rays. More than this share of the sum has to be something that no move of the sensor does as well. A sensor that sees one wall only, or two walls that meet in a corner, has no such share. With 0.05, about 22 % of the change of the ranges has to be left, because the root of 0.05 is 0.22 (derived). The second one is that the noise of the scan leaves the depth uncertain by less than half a cell. With 1.0 the walls always stay where the map draws them. | 0.05 |
 | `acceptance_deviations` | The pass mark of the acceptance test is this number times the noise of a range difference, plus `acceptance_offset`. | 4.0 |
 | `acceptance_offset` | What is added to the pass mark of the acceptance test, in metres. | 0.001 |

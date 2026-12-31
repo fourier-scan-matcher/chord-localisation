@@ -6,7 +6,7 @@ CHORD is made for a robot that already knows roughly where it is, for example fr
 
 One room is the example throughout. Its corners lie at (0, 0), (5, 0), (6, 2.5), (3.5, 4.5) and (0.5, 3.5), in metres. The scanner really stands at x = 2.6 m and y = 1.9 m, with a heading of 0.4 rad. The robot believes that the scanner stands at x = 2.75 m and y = 1.75 m, with a heading of 0.1 rad. This belief is the initial estimate, and it is 0.21 m and 0.3 rad away from the truth. The scan has 360 rays, and each range has a noise of 0.03 m. The program on the page [Use the library from C++](using-the-library.md#a-program) runs this example.
 
-Each figure on this page has a label. "Measured" means that a run of the released matching code gave the figure, in simulation. "Derived" means that the figure follows by arithmetic or algebra.
+Each figure on this page has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. "Measured on a development version" means that a state of the code between the two gave it. "Derived" means that the figure follows by arithmetic or algebra.
 
 ## The words of this page
 
@@ -37,6 +37,7 @@ No part of the search needs a figure for the noise. CHORD takes every limit that
 | --- | --- | --- |
 | Pose | The result. | m and rad, in the frame of the reference |
 | Covariance | How far the noise of the ranges moves the pose, in x, y and heading. It can be absent. | m^2, m rad and rad^2 |
+| Depth of the walls | How far all walls together lie behind the place where the map draws them. Only an occupancy grid can give it, see [An occupancy grid](#an-occupancy-grid). It can be absent. | m |
 | Virtual scan | The scan that the reference gives at the resulting pose. A ray that stops at a place where no wall is known is missing in it. | m |
 | Spread | The mean or the median size of the range differences at that pose. | m |
 | Counts and time | The virtual scans that were cast, the restarts, and the time spent on casts. | counts and s |
@@ -115,6 +116,10 @@ The last pose of the stages is not always the best one. CHORD keeps the pose at 
 
 Harmonics up to 64 leave out the finest detail. The last stage therefore works on the ranges themselves. It takes only the rays whose range difference lies within the limit, so a ray beyond the limit does not pull at all. It ends when a step is shorter than a tenth of one deviation of the result. The noise changes the result by more than such a step does.
 
+The limit of the last stage settles before the first step. Rays that meet things which the map lacks raise the median of the range differences, and the limit rises with it. CHORD therefore leaves out the rays beyond the limit and computes the limit again from the other rays. It repeats this until the limit falls no further. For example, let 40 % of the rays be wrong by far more than the noise. The first limit is then about eight standard deviations of the noise. The settled limit is about four, as it is without wrong rays (derived).
+
+Against an occupancy grid, the last stage can also find how deep the walls lie in their cells. The part on [an occupancy grid](#an-occupancy-grid) explains this.
+
 ### Missing rays
 
 A missing ray has no range difference, so it gets no say in any part of a match. In the example, 90 of the 360 rays can be missing in one block, and the result is still 1.8 mm from the truth. With 220 rays missing in one block the error is the same (measured).
@@ -135,10 +140,10 @@ In the example the covariance gives standard deviations of 2.6 mm in x, 1.9 mm i
 
 The covariance has limits that a caller must know:
 
-- It takes the reference as right. With a map whose corners are off by a noise of 0.05 m, it is too small. The errors in x, y and heading are then 2.0, 2.1 and 2.8 times what it predicts (measured on 19938 matches).
+- It takes the reference as right. Against an occupancy grid it allows for one common depth of all walls, when the last stage has found that depth. It allows for no other error of a map. With a map whose corners are off by a noise of 0.05 m, it is too small. The errors in x, y and heading are then 2.0, 2.1 and 2.8 times what it predicts (measured on 19938 matches).
 - Against an earlier scan it can be wrong in both directions. At a range noise of 0.03 to 0.10 m it is too large. The errors that it predicts in x and y are then 13 to 24 % above the real ones. At 0.01 m it is too small. The errors in x, y and heading are then 1.06 to 1.10 times what it predicts. At 0.20 m it is too small in x and y, with 1.09 times (all derived from measured ratios).
 - It does not say whether a match ended in a wrong place. It describes the noise around the pose that was found.
-- It is absent when the rays do not fix the pose, for example when all of them meet one straight wall. It is also absent when one ray alone fixes a direction, or when three rays or fewer agree with the reference. A scan that fits to the last bit has none either.
+- It is absent when the rays do not fix the pose, for example when all of them meet one straight wall. It is also absent when one ray alone fixes a direction, or when three rays or fewer agree with the reference. When the last stage also finds the depth of the walls, four rays are too few as well (derived). A scan that fits to the last bit has none either.
 
 A covariance that is large along one direction is still useful. In a long corridor the two walls fix the position across the corridor and say little about the position along it. The covariance is then large along the corridor. With a wrong map, large errors come from such places. Take the matches that ended more than 0.15 m off, and the tenth of all matches with the largest covariance. At a range noise of 0.03 m that tenth held 262 of the 331 large errors. At 0.20 m it held only 163 of 384 (measured). [The maintenance page](chord_maintenance.md#the-worst-matches-against-a-wrong-map) shows how far the covariance finds them.
 
@@ -169,11 +174,19 @@ For example, a range noise of 0.03 m and a map noise of 0.05 m give 0.058 m agai
 
 An occupancy grid is a map of small square cells. Each cell is free, occupied or unknown. CHORD does not walk through the cells. It follows the boundary of the free cells once, when the map arrives, and turns it into closed polygons.
 
-A grid does not say where in an occupied cell the surface of the wall lies. CHORD puts it in the middle of the cell. With cells of 0.05 m, a wall that fills the cells from 2.00 m to 2.05 m is placed at 2.025 m. No wall is known at the boundary to an unknown cell and at the end of the grid. Such a boundary is a gap, and a ray that stops at a gap does not count.
+The edges of these polygons are straight walls at any angle. A wall that stands at a slant to the rows of the grid marks its cells in steps, like a staircase. CHORD splits the boundary into as few straight parts as the cells allow. One part goes on for as long as a single straight line crosses all its cells. CHORD draws the part along the line that lies closest to the middles of these cells. So a straight wall at 20 degrees to the rows becomes one edge, however many steps its cells make (derived).
+
+No wall is known at the boundary to an unknown cell and at the end of the grid. Such a boundary is a gap, and a ray that stops at a gap does not count. A free area that no occupied cell borders is left out, because no ray from there meets a wall.
+
+A grid does not say where in an occupied cell the surface of the wall lies. CHORD first puts it in the middle of the cell. With cells of 0.05 m, a wall along a row that fills the cells from 2.00 m to 2.05 m is placed at 2.025 m. The program that made the map marks all cells by one rule, so the surfaces tend to lie at one depth in all cells. The last stage therefore looks for one common depth of all walls, beside x, y and heading. For example, let all surfaces lie 0.01 m behind the drawn walls. The wall in front of the scanner and the wall behind it then both seem 0.01 m too far away. No move of the scanner explains that, but a depth of 0.01 m does (derived). CHORD moves the walls by at most half a cell.
+
+The scanner has to see walls on more than one side for this. In front of a single wall, a deeper wall gives the same ranges as a scanner that stands further back. CHORD then leaves the walls in the middle of their cells. The result says the depth when CHORD has found one.
 
 ### An earlier scan
 
 To match against an earlier scan, CHORD joins its end-points in order into a ring, and the ring takes the place of the map. The result then says how far the scanner has moved since that scan. In the example, take a second scan with fresh noise at the initial estimate as the earlier scan. The match against it ends 6.0 mm and 0.0006 rad from the truth (measured). This is a larger error than against the map, because both scans have noise.
+
+The noise of the earlier scan bends the ring. With many rays, neighbouring end-points can lie closer together than the noise is large, and the ring then turns into a zigzag. For example, take a scan with 3600 rays and a wall at 5 m. Neighbouring end-points lie 9 mm apart on that wall, and a range noise of 10 mm moves each of them by about as much (derived). So CHORD first compares each end-point with its neighbours. When they lie on one straight wall to within the noise, the end-point moves along its ray onto that wall. CHORD uses no more neighbours than it needs to stop the zigzag. It reads the noise from the earlier scan itself. In a place with many thin things this reading can be far too large, and [What CHORD does not do](#what-chord-does-not-do) says what happens then.
 
 Two kinds of edges in the ring are no walls:
 
@@ -205,13 +218,34 @@ The result of a match never leaves the bounds around its start, so the start dec
 The odometry also handles these cases:
 
 - After a match with no result, the previous motion is forgotten. With the start from the previous motion, the next match begins at the last pose. With the start from the wheels, it begins from the wheels again. Without either, it begins at the keyframe as always.
-- When a stamp is not later than the one before it, the time between the two scans is unknown. That scan is matched without the previous motion, the wheels or the speed limits. It begins at the last pose when a start from a motion is switched on, and at the keyframe otherwise.
+- When a stamp is not later than the one before it, the time between the two scans is unknown. The match of that scan does not start from the previous motion or from the wheels, and has no speed limit. The scan is not corrected for the motion during its turn either. It begins at the last pose when a start from a motion is switched on, and at the keyframe otherwise.
 - When the start from the wheels gives no result, the scan is matched once more from the last pose. The motion beyond the bounds is then lost.
 - When a start from a motion lies outside what the keyframe saw and its match has a result, the scan is matched from the last pose too. The match from the motion is kept, unless the other one fits better by more than the noise of the scan explains, or the match from the motion is faster than the limits.
 - A scan without a wall never becomes a keyframe. A wall needs two neighbouring rays that meet it. The first keyframe also needs a range on enough rays, or ranges on all sides of the sensor. A later keyframe needs about half as many ranges as the keyframe before it, so the scan of a covered sensor does not become one.
 - A match that moves faster than the limits is refused, when the caller sets such limits.
 
-The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. This version was run with it on 216 simulated drives of a scanner that sees a whole turn. At a range noise of 0.01, 0.03 and 0.10 m, 0, 9 and 16 of them ended more than 1 m off (measured). Every scan after the first one got a pose in these drives. Only 5 of the 25 lost drives had a result on a bound, of which the node warns (measured). The page [Limits of odometry mode](odometry-limits.md) lists the limits of each start, and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
+The start from the previous motion with a keyframe every 0.50 m is what the odometry file of the node ships. This version was run with it on 216 simulated drives of a scanner that sees a whole turn. At a range noise of 0.01, 0.03 and 0.10 m, 0, 6 and 5 of them ended more than 1 m off (measured). Every scan after the first one got a pose in these drives. The warning about the bounds does not find most of the lost drives. With a development version, only 5 of 25 lost drives had a result on a bound (measured). The page [Limits of odometry mode](odometry-limits.md) lists the limits of each start, and the maintenance page [compares the starts](chord_maintenance.md#why-the-shipped-file-starts-from-the-previous-motion).
+
+## A scanner that moves during a scan
+
+A scanner takes the rays of a scan one after the other. The parts of this page so far treat a scan as if all its rays started from one pose. That is right for a scanner that stands still. A scanner that moves takes each ray from another place, and the scan comes out bent.
+
+For example, a scanner drives at 1 m/s towards a wall that is 3.00 m ahead, with another wall 3.00 m behind it. It turns 10 times per second. The first ray points straight behind and measures 3.00 m. The ray that points straight ahead comes 0.05 s later. The scanner is then 0.05 m nearer to the wall ahead, so this ray measures 2.95 m. The last ray comes after another 0.05 s and points almost straight behind again. It measures 3.10 m. The first and the last ray are neighbours, so the scan shows a step of 0.10 m in a flat wall (all derived).
+
+A match of a bent scan gives a pose near the one in the middle of the turn. A part of the bend stays in that pose as an error. In odometry this error adds up, because it turns the heading to the same side in left curves and in right curves (derived).
+
+CHORD can take the bend out before the match. It needs the time of each ray and the velocity of the scanner, and computes the scan that a scanner at one pose would take:
+
+1. The caller chooses the instant whose pose the scan gets, for example the time of the first ray.
+2. CHORD moves each end-point by the motion of the scanner between that instant and the time of the ray. In the example, the end-point straight ahead was 2.95 m from the scanner. The scanner was 0.05 m ahead of the first pose then, so this end-point lies 3.00 m ahead of that pose.
+3. The moved end-points do not lie on evenly spread rays any more. Each one goes to the nearest ray, and its range follows the wall to that ray.
+4. When several end-points go to one ray, the nearest one counts, because it hides the others. A ray to which none goes is missing.
+
+The scan itself does not tell the velocity. Against a map the caller has to give it, and the node reads it from the wheel odometry. In odometry it is the velocity between the last two poses, so no other input is needed. The odometry chooses the middle of the turn as its instant, because an error of the velocity then hardly moves the pose. [The maintenance page](chord_maintenance.md#why-the-odometry-counts-the-times-from-the-middle) gives the derivation.
+
+In simulation a scanner drove round a circle at 1 m/s and 0.5 rad/s, with 10 scans per second. The pose of the node was 50 mm off at most without the correction and 4.5 mm with it. With scans that the scanner took standing still at each pose, it was 3.9 mm (all measured on a development version).
+
+The node corrects its scans unless [`corrects_sweep`](parameters.md#corrects_sweep) is off. The library does so only when [the caller asks for it](using-the-library.md#a-scan-of-a-lidar-that-moves). [Limits of odometry mode](odometry-limits.md#a-sensor-that-moves-during-a-scan) says what the correction cannot do.
 
 ## How accurate it is
 
@@ -266,6 +300,9 @@ All of these scans are simulated. This page makes no statement about the accurac
 
 ## What CHORD does not do
 
+- It does not follow a scanner well among many thin things, such as the trunks of a forest, when the scanner has few rays. This version is far worse there than release 1.0.0. In a simulated forest, 2000 scans with 720 rays were each matched against an earlier scan. With this version, 91 % of them ended 50 mm or more from the truth, and with release 1.0.0 it was 31 %. With 360 rays it was 96 % and 72 %. With 3600 rays it was 2 % for both (all measured with the version that the sentence names, at a range noise of 0.01 m). Two rules of this version cause it. The limit of the last stage settles now, and this alone raised the share at 720 rays from 30 to 52 %. The end-points of the earlier scan now move onto straight walls, and this raised it to 91 % (measured on development versions). Neighbouring rays meet different trunks in a forest, and CHORD takes the steps between them for noise when it moves the end-points. A scanner with more rays helps. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) says how to notice the fault.
+- It can place a scanner wrongly along a corridor when many rays meet things that the map lacks. Only the few rays to the end walls fix the position along a corridor. A corridor of 30 by 2.4 m was simulated with 720 rays and a range noise of 0.01 m. With 20 % of the rays on such things, 185 of 3000 matches ended more than 30 mm off. With 30 % it was 520. In a room and in a hall it was at most 1 of 3000 (all measured with this version).
+- It does not always find the depth of the walls of a grid. Take a scanner that sees one wall or one corner only, with a thin thing such as a post in front. The depth can then come out as 0 although the walls lie deeper. The position gets a little worse too, even when the map is right. In a corner with a post, 1440 rays and a range noise of 0.03 m, the RMS position error was 7.3 mm. Without the search for the depth it was 4.3 mm (measured with this version).
 - It does not search a map. It only looks within the bounds around the initial estimate, so it does not find a robot that is lost.
 - It does not say that a result is wrong. The library returns a result on the bounds, or in a wrong place, like any other. The node warns of a result on the bounds. The acceptance test finds some of these results, and only when the caller gives the noise.
 - It does not spread the rays of a narrower scanner over a whole turn. The caller has to lay the rays out by their angles and mark the others as missing. The library has a function for this, `layOutScan`, and the node uses it.

@@ -270,6 +270,51 @@ TEST_P(SlopesOnFlatWall, FollowAngleToNormal)
   EXPECT_GE(rays_checked, ray_count - corner_count * rays_beside_corner);
 }
 
+/**
+ * @brief The slope with the depth is the inverse cosine of the angle between
+ * the ray and the normal of the wall, because a wall that lies deeper by one
+ * unit is further away along the ray by that much.
+ *
+ * @details The slope at a ray is the mean of those in the middle of the two
+ * intervals beside it. For f = 1 / cos a that adds `s^2 / 8 * max |f''|` at a
+ * ray spacing s, where f'' is `(1 + 2 * tan^2 a) / cos a`. The central
+ * difference in each interval adds `s^2 / 24 * 2 * tan a / cos^2 a` to the
+ * relative slope t, and `sqrt(1 + t^2)` changes by less than t does.
+ */
+TEST_P(SlopesOnFlatWall, GiveChangeOfRangeWithDepthOfWall)
+{
+  const std::size_t ray_count = GetParam();
+  const double distance_m = 2.0;
+  const double small_limit_m = 1e-4;
+  const Pose centre{distance_m, distance_m, 0.3};
+  const double corner_angle = pi / 4.0;
+  const double spacing = raySpacing(ray_count);
+  const double tangent = std::tan(corner_angle);
+  const double cosine = std::cos(corner_angle);
+  const double tolerance = spacing * spacing *
+    ((1.0 + 2.0 * tangent * tangent) / cosine / 8.0 +
+    2.0 * tangent / (cosine * cosine) / 24.0);
+  ScanSlopes slopes{std::vector<double>(ray_count),
+    std::vector<double>(ray_count), std::vector<double>(ray_count)};
+
+  limitedSlopes(scanAt(centre, rectangle(2.0 * distance_m, 2.0 * distance_m),
+    ray_count), small_limit_m, slopes);
+
+  std::size_t rays_checked = 0;
+  for (std::size_t i = 0; i < ray_count; ++i)
+  {
+    const double angle_to_normal = std::remainder(
+      rayBearing(i, ray_count, centre.heading), pi / 2.0);
+    if (std::abs(angle_to_normal) + 2.0 * spacing < corner_angle)
+    {
+      EXPECT_NEAR(slopes.depth[i], 1.0 / std::cos(angle_to_normal), tolerance)
+        << "ray " << i;
+      ++rays_checked;
+    }
+  }
+  EXPECT_GT(rays_checked, ray_count / 2);
+}
+
 INSTANTIATE_TEST_SUITE_P(RayCounts, SlopesOnFlatWall,
   ::testing::Values(360, 3600));
 

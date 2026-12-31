@@ -350,6 +350,7 @@ class TestNodeBehaviour(NodeCase):
             'last_stage_steps': 10,
             'last_stage_tries': 4,
             'last_stage_tolerance': 0.1,
+            'least_depth_share': 0.05,
             'acceptance_deviations': 4.0,
             'acceptance_offset': 0.001,
         }
