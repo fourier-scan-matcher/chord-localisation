@@ -2,8 +2,8 @@
 Changelog for package chord_localisation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.0.0 (2026-12-31)
+------------------
 * Corrects each scan for the motion of the sensor while the scanner took it, in
   both modes. In odometry mode the published pose is now the one at the stamp
   of the scan. Before, it was about the one in the middle of the scan. In
