@@ -29,8 +29,6 @@ Changelog for package chord_localisation
   against an earlier scan takes about as long as before. The ranges stay the
   same to rounding. In rare cases rounding decides whether a ray counts, and a
   match then ends at another pose.
-* Leaves out the free areas of an occupancy grid that no occupied cell borders.
-  An estimate that lies in one is refused as outside the free space of the map.
 * Takes the limit of the last stage again from the rays within it, until it
   falls no further. Fewer matches end at a wrong place when 35 % of the rays or
   more meet things that the map lacks. In a long corridor with 15 to 30 % of

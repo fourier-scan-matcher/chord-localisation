@@ -173,7 +173,7 @@ For example, a range noise of 0.03 m and a map noise of 0.05 m give 0.058 m agai
 
 An occupancy grid is a map of small square cells. Each cell is free, occupied or unknown. CHORD does not walk through the cells. It follows the boundary of the free cells once, when the map arrives, and turns it into closed polygons.
 
-No wall is known at the boundary to an unknown cell and at the end of the grid. Such a boundary is a gap, and a ray that stops at a gap does not count. A free area that no occupied cell borders is left out, because no ray from there meets a wall.
+No wall is known at the boundary to an unknown cell and at the end of the grid. Such a boundary is a gap, and a ray that stops at a gap does not count.
 
 A grid does not say where in an occupied cell the surface of the wall lies. CHORD puts it in the middle of the cell. With cells of 0.05 m, a wall that fills the cells from 2.00 m to 2.05 m is placed at 2.025 m.
 

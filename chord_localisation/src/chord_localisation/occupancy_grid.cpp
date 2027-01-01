@@ -78,16 +78,17 @@ class BoundaryTracer
 {
   public:
 
-  BoundaryTracer(const OccupancyGrid& grid, std::int8_t occupied_from);
+  BoundaryTracer(const OccupancyGrid& grid, std::int8_t occupied_from)
+  : grid_(grid),
+    occupied_from_(occupied_from),
+    is_traced_((grid.width + 1) * (grid.height + 1) * direction_count)
+  {
+  }
 
   /** @brief Returns every boundary as one ring. */
   Reference trace();
 
   private:
-
-  /** @brief Makes the free areas that no occupied cell borders unknown. No ray
-   * from such an area meets a wall, and none from another area enters it. */
-  void leaveOutAreasWithoutWall();
 
   /** @brief Returns what the cell to the right of a corner and a direction is,
    * and with a turn of 1 what the cell to the left is. */
@@ -114,77 +115,10 @@ class BoundaryTracer
   }
 
   const OccupancyGrid& grid_;
-  std::vector<Cell> cells_;
+  std::int8_t occupied_from_;
   std::vector<bool> is_traced_;
   Reference reference_;
 };
-
-BoundaryTracer::BoundaryTracer(const OccupancyGrid& grid,
-  std::int8_t occupied_from)
-: grid_(grid),
-  cells_(grid.cells.size()),
-  is_traced_((grid.width + 1) * (grid.height + 1) * direction_count)
-{
-  std::ranges::transform(grid.cells, cells_.begin(),
-    [occupied_from](std::int8_t occupancy)
-    {
-      const Cell known =
-        occupancy < occupied_from ? Cell::free : Cell::occupied;
-      return occupancy < 0 ? Cell::unknown : known;
-    });
-  leaveOutAreasWithoutWall();
-}
-
-void BoundaryTracer::leaveOutAreasWithoutWall()
-{
-  std::vector<bool> is_seen(cells_.size());
-  std::vector<std::size_t> area;
-  for (std::size_t first = 0; first < cells_.size(); ++first)
-  {
-    if (is_seen[first] || cells_[first] != Cell::free)
-    {
-      continue;
-    }
-    bool has_wall = false;
-    const auto visit = [&](std::size_t cell)
-    {
-      has_wall |= cells_[cell] == Cell::occupied;
-      if (!is_seen[cell] && cells_[cell] == Cell::free)
-      {
-        is_seen[cell] = true;
-        area.push_back(cell);
-      }
-    };
-    area.clear();
-    visit(first);
-    for (std::size_t i = 0; i < area.size(); ++i)
-    {
-      const std::size_t cell = area[i];
-      const std::size_t column = cell % grid_.width;
-      if (column > 0)
-      {
-        visit(cell - 1);
-      }
-      if (column + 1 < grid_.width)
-      {
-        visit(cell + 1);
-      }
-      if (cell >= grid_.width)
-      {
-        visit(cell - grid_.width);
-      }
-      if (cell + grid_.width < cells_.size())
-      {
-        visit(cell + grid_.width);
-      }
-    }
-    if (!has_wall)
-    {
-      std::ranges::for_each(area,
-        [this](std::size_t cell) { cells_[cell] = Cell::unknown; });
-    }
-  }
-}
 
 /**
  * @details It goes over the corners row by row. The first corner of a boundary
@@ -228,7 +162,12 @@ Cell BoundaryTracer::cellBeside(const Corner& corner, std::size_t direction,
   {
     return Cell::unknown;
   }
-  return cells_[row * grid_.width + column];
+  const std::int8_t occupancy = grid_.cells[row * grid_.width + column];
+  if (occupancy < 0)
+  {
+    return Cell::unknown;
+  }
+  return occupancy < occupied_from_ ? Cell::free : Cell::occupied;
 }
 
 bool BoundaryTracer::isBoundary(const Corner& corner,

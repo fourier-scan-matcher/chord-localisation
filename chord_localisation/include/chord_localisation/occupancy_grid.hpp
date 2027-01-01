@@ -53,8 +53,7 @@ struct OccupancyGrid
  * cell is a wall. It runs through the middle of that cell, because the grid
  * does not say where in the cell the surface lies. A single occupied cell with
  * no occupied cell around it keeps its four sides. An edge beside an unknown
- * cell or beside the end of the grid is a gap. A free area that no occupied
- * cell borders is left out, because no ray from there meets a wall.
+ * cell or beside the end of the grid is a gap.
  *
  * @param[in] grid The grid.
  * @param[in] occupied_from The least occupancy of an occupied cell, in percent.

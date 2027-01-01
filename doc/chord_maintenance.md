@@ -89,7 +89,6 @@ It follows the boundary between the free cells and the others, with the free cel
 - A single occupied cell would shrink to a point and stop no ray, so it keeps its four sides.
 - Two occupied cells can touch at a corner only, as in a thin wall that runs across the grid at 45 degrees. The boundary then turns left and stays beside the same free cell. The two cells belong to one wall, and no ray passes between them.
 - Moving the walls into the cells shortens a wall by half a cell at a free end. A ray that just met this end can pass it (derived).
-- A free area that no occupied cell borders is left out, and its cells count as unknown. No ray from there meets a wall, so a match that starts there has no result in any case (derived).
 - A slanted wall becomes a staircase of cells, so its edges lie up to a part of a cell from the true wall (derived).
 
 ## The harmonics and the transform

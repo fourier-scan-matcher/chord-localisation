@@ -253,21 +253,6 @@ TEST(GridToReference, HasFreeCellsInside)
   EXPECT_FALSE(isInsideAt(41.0, 15.0));
 }
 
-/** @brief A free cell that only unknown cells surround does not lie inside the
- * reference, because no ray from it meets a wall. */
-TEST(GridToReference, LeavesOutFreeAreaWithoutWall)
-{
-  std::vector<Block> blocks = furnished_room;
-  blocks.push_back({16, 23, 17, 24, free_cell});
-  const OccupancyGrid grid = gridWithBlocks(blocks);
-  const Reference reference = gridToReference(grid, occupied_from);
-
-  EXPECT_FALSE(isInside(worldPose(grid, {16.5, 23.5, 0.0}), reference));
-  EXPECT_EQ(reference.outline.size(),
-    gridToReference(gridWithBlocks(furnished_room), occupied_from)
-      .outline.size());
-}
-
 /** @brief A cell counts as occupied from the given occupancy on. */
 TEST(GridToReference, TakesCellsFromThresholdOnAsOccupied)
 {
