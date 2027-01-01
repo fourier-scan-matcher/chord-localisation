@@ -14,7 +14,7 @@ Odometry mode adds up the results of its matches, and it can lose its way withou
 | A keyframe every 0.10 m and the start at the keyframe | 8 | 1 | 17 |
 | A keyframe every 0.15 m and the start at the keyframe | 42 | 36 | 40 |
 
-The table comes from release 1.0.0 and a sensor that sees a whole turn. With this version, the shipped file lost 0, 6 and 5 of the same drives (measured).
+The table comes from release 1.0.0 and a sensor that sees a whole turn. The shipped file of this version ran on 120 other drives, none of them in a bare corridor. It lost 1, 10 and 20 of them, and release 1.0.0 lost 1, 10 and 22 (measured).
 
 Every scan after the first one got a pose in all of these drives. The warning about the bounds does not find most of the lost drives either. With release 1.0.0 and the shipped file, 5 of the 26 lost drives had a result on a bound, and so had 27 of the 622 other drives. With a development version, which had the rules for narrow sensors and lost 25 drives, it was 5 of 25 and 27 of 623 (measured).
 
@@ -26,7 +26,7 @@ Long corridors are another weak point, because the scans say little there about 
 
 ## Places with many thin things
 
-Among many thin things, such as the trunks of a forest or the posts of open racks, a match against the keyframe can end at a wrong place when the scanner has few rays. The node then publishes a wrong step, mostly without a warning. In a simulated forest with 720 rays to a turn, 91 % of 2000 single matches ended 50 mm or more from the truth. With release 1.0.0 it was 31 %, and with 3600 rays it was 2 % for both (measured with the version that the sentence names). Nobody has measured how far a whole drive goes wrong there. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) says what helps.
+Among many thin things, such as the trunks of a forest, a match against the keyframe can end at a wrong place when the scanner has few rays. The node then publishes a wrong step, mostly without a warning. In a simulated forest with 720 rays to a turn, 51 % of 2000 single matches ended 50 mm or more from the truth. With release 1.0.0 it was 33 %, and with 3600 rays it was 2 % for both (measured with the version that the sentence names). Nobody has measured how far a whole drive goes wrong there. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks) says what helps.
 
 ## The start from the previous motion
 
@@ -87,7 +87,7 @@ The scans have to begin at the same `angle_min`. The node takes a change of that
 
 ## A sensor that does not see a whole turn
 
-Both modes read such a sensor. The node lays a narrower scan out over a whole turn, with the rest missing (read from the code). In odometry mode, a narrower sensor loses its way more often. At a range noise of 0.03 m, 6 of 216 simulated drives ended more than 1 m from the truth with a sensor that sees the whole turn. It was 25 with 270 degrees, 40 with 180 and 74 with 120 (measured). [Sensors that do not see a whole turn](non-panoramic.md) gives the figures for each field of view and the settings that matter.
+Both modes read such a sensor. The node lays a narrower scan out over a whole turn, with the rest missing (read from the code). In odometry mode, a narrower sensor loses its way more often. At a range noise of 0.03 m, 10 of 120 simulated drives ended more than 1 m from the truth with a sensor that sees the whole turn. It was 11 with 270 degrees, 19 with 180 and 49 with 120 (measured). [Sensors that do not see a whole turn](non-panoramic.md) gives the figures for each field of view and the settings that matter.
 
 The field of view is that of the rays in the message. Some drivers and scan filters send all rays of the turn, and leave those that see nothing of the surroundings without a range. The node cannot tell such a ray from one that something covers. The first keyframe needs a range on half of the rays in the message, or ranges on all sides. So hidden rays can keep the odometry from starting (read from the code). This was measured on 24 simulated drives out of a hall and along the front of a building, with a range of 10 m. When all rays were sent, sensors that see 120 and 180 degrees got no pose at all. When only the seen rays were sent, every drive got its poses, and none ended more than 1 m off. With 190 to 270 degrees no drive was lost either way. A wider sensor can fail to start in another place. In front of the building, with a range of 20 m, a sensor of 190 degrees got its poses in all of 72 drives when only the seen rays were sent, and in none when all rays were sent (all measured). So let the driver or the filter cut the hidden rays off.
 

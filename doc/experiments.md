@@ -16,7 +16,7 @@ Table of contents
 
 ## The setup
 
-Every run uses the matching code of version 1.0.0, unless a column names another version, and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The development version had the rules for sensors with a narrow view, but not yet the moved end-points of the ring, the settled limit of the last stage, the fitted walls of a grid and the correction for the motion during a scan. The runs call the library without the node, with the match function that the node uses. They were made without the correction for the motion of the sensor during a scan, except in the part [This version against release 1.0.0](#this-version-against-release-100). The shipped files now switch it on with [`corrects_sweep`](parameters.md#corrects_sweep), so the node of today can give other paths.
+Every run uses the matching code of version 1.0.0, unless a column names another version, and the two shipped parameter files, `params_odometry.yaml` and `params_amelioration.yaml`. A scan keeps all rays of its scanner, because `size_scan` is 0 in both files. One setting differs from the shipped files in the corrections on the trucks, and the sections on the trucks say which. The development version had the rules for sensors with a narrow view, but not yet the settled limit of the last stage and the correction for the motion during a scan. The runs call the library without the node, with the match function that the node uses. They were made without the correction for the motion of the sensor during a scan, except in the part [This version against release 1.0.0](#this-version-against-release-100). The shipped files now switch it on with [`corrects_sweep`](parameters.md#corrects_sweep), so the node of today can give other paths.
 
 ### The recordings of the trucks
 
@@ -123,9 +123,9 @@ The corrections against the map hardly change. The worst error is 3.6 cm.
 
 ## This version against release 1.0.0
 
-Before the release, the odometry of this version ran once more beside that of release 1.0.0. The rules were written before the runs, and the matching code did not change after them. The simulated drives were made for this test, and no version had seen them. The shipped parameter files were used. Every figure of this part is measured, unless the text says otherwise.
+Before the release, both modes of this version ran once more beside those of release 1.0.0. The rules were written before the runs. After the runs of the odometry, two steps were taken out that change the map of a correction. The corrections then ran again, on new drives. The odometry has no map, and the matches against an earlier scan were run again to check that they stay the same. The simulated drives were made for this test, and no version had seen them. The shipped parameter files were used. Every figure of this part is measured, unless the text says otherwise.
 
-A figure counts as kept when it is better, or when its whole 95 % interval says that it is at most 5 % worse. At a range noise of 0.10 m the bound for the long drives is 10 %. For the lost drives it is 1 in 72. No figure of the simulated drives came out worse than that.
+A figure counts as kept when it is better, or when its whole 95 % interval says that it is at most 5 % worse. At a range noise of 0.10 m the bound for the long drives is 10 %. For the lost drives it is 1 in 72. A figure whose whole interval lies beyond the bound is worse, and one whose interval lies on both sides is undecided. No figure of the simulated drives came out worse.
 
 ### Long simulated drives
 
@@ -133,19 +133,37 @@ There are 12 drives of about 100, 200, 300 and 500 m in a warehouse, a hall and 
 
 | Scans | Range noise | Median, release 1.0.0 | Median, this version | 95th percentile, release 1.0.0 | 95th percentile, this version |
 | --- | --- | --- | --- | --- | --- |
-| 3600 rays, one instant | 0.01 m | 0.41 cm | 0.25 cm | 3.3 cm | 3.1 cm |
-| 3600 rays, one instant | 0.03 m | 2.6 cm | 0.96 cm | 12.8 cm | 5.4 cm |
-| 3600 rays, one instant | 0.10 m | 26.5 cm | 4.9 cm | 96.6 cm | 14.8 cm |
-| 3600 rays in 20 ms | 0.01 m | 2.5 cm | 0.31 cm | 12.8 cm | 3.1 cm |
-| 3600 rays in 20 ms | 0.03 m | 4.0 cm | 0.88 cm | 16.0 cm | 4.8 cm |
-| 9000 rays in 80 ms | 0.01 m | 11.1 cm | 0.86 cm | 69.3 cm | 8.3 cm |
-| 9000 rays in 80 ms | 0.03 m | 12.2 cm | 1.4 cm | 59.3 cm | 8.8 cm |
+| 3600 rays, one instant | 0.01 m | 0.48 cm | 0.51 cm | 3.9 cm | 3.8 cm |
+| 3600 rays, one instant | 0.03 m | 2.4 cm | 2.4 cm | 12.2 cm | 12.3 cm |
+| 3600 rays, one instant | 0.10 m | 24.7 cm | 24.8 cm | 121 cm | 125 cm |
+| 3600 rays in 20 ms | 0.01 m | 3.3 cm | 0.55 cm | 16.0 cm | 4.0 cm |
+| 3600 rays in 20 ms | 0.03 m | 4.4 cm | 2.4 cm | 16.8 cm | 11.9 cm |
+| 9000 rays in 80 ms | 0.01 m | 14.1 cm | 1.6 cm | 81.2 cm | 11.6 cm |
+| 9000 rays in 80 ms | 0.03 m | 16.0 cm | 4.6 cm | 72.8 cm | 17.5 cm |
 
-Of the 14 pairs of this table and the 18 figures of the next one, one is undecided.
+When a scan is taken at one instant, this version is about as accurate as release 1.0.0. The gain comes with a sensor that moves during a scan, because this version corrects the scan for that motion.
 
-| Undecided figure | Release 1.0.0 | This version | Ratio, with its 95 % interval |
-| --- | --- | --- | --- |
-| 95th percentile, 3600 rays at one instant, 0.01 m | 3.29 cm | 3.11 cm | 0.946 (0.470 to 1.222) |
+### Corrections against a map
+
+The corrections ran on 12 other drives of the same kind, which no version had seen either. Every tenth scan was matched against an occupancy grid with cells of 0.05 m, in amelioration mode. The start of a match was up to 0.2 m off along x and along y and up to 0.786 rad off in heading. In the rows with an exact map, a cell is occupied when a wall passes through it, and the grid lies at a random slant to the walls. In the other rows, 80 simulated scans marked the cells, and a cell is occupied from a share of the hits on. The table gives the position error of the corrections.
+
+| Scans or map | Range noise | Median, release 1.0.0 | Median, this version | 95th percentile, release 1.0.0 | 95th percentile, this version |
+| --- | --- | --- | --- | --- | --- |
+| 3600 rays, one instant, exact map | 0.01 m | 0.18 cm | 0.18 cm | 0.56 cm | 0.56 cm |
+| 3600 rays, one instant, exact map | 0.03 m | 0.24 cm | 0.24 cm | 0.75 cm | 0.75 cm |
+| 3600 rays, one instant, exact map | 0.10 m | 0.41 cm | 0.41 cm | 1.20 cm | 1.20 cm |
+| 3600 rays in 20 ms, exact map | 0.01 m | 0.27 cm | 0.19 cm | 1.46 cm | 0.57 cm |
+| 3600 rays in 20 ms, exact map | 0.03 m | 0.33 cm | 0.25 cm | 1.73 cm | 0.76 cm |
+| 9000 rays in 80 ms, exact map | 0.01 m | 0.62 cm | 0.20 cm | 4.84 cm | 0.65 cm |
+| 9000 rays in 80 ms, exact map | 0.03 m | 0.66 cm | 0.25 cm | 5.04 cm | 0.82 cm |
+| Mapped, occupied from 10 % of the hits | 0.01 m | 0.51 cm | 0.51 cm | 1.24 cm | 1.24 cm |
+| Mapped, occupied from 10 % of the hits | 0.03 m | 0.54 cm | 0.54 cm | 1.34 cm | 1.34 cm |
+| Mapped, occupied from 25 % of the hits | 0.01 m | 0.38 cm | 0.38 cm | 1.05 cm | 1.05 cm |
+| Mapped, occupied from 25 % of the hits | 0.03 m | 0.41 cm | 0.41 cm | 1.10 cm | 1.10 cm |
+| Mapped, occupied from 50 % of the hits | 0.01 m | 0.77 cm | 0.77 cm | 1.98 cm | 1.98 cm |
+| Mapped, occupied from 50 % of the hits | 0.03 m | 0.77 cm | 0.77 cm | 1.96 cm | 1.96 cm |
+
+Every figure of the table is kept. When a scan is taken at one instant, the two versions are equal to within 1 %. The gain comes with a sensor that moves during a scan.
 
 ### Short simulated drives with a narrow view
 
@@ -153,10 +171,22 @@ There are 120 drives of at least 40 m with 360 rays to a whole turn, in rooms, h
 
 | Field of view | Lost of 120, release 1.0.0 | Lost of 120, this version | Median error over 5 m, release 1.0.0 | Median error over 5 m, this version |
 | --- | --- | --- | --- | --- |
-| 360 degrees | 0, 2 and 17 | 0, 0 and 4 | 0.50, 1.63 and 8.45 cm | 0.48, 1.33 and 4.36 cm |
-| 270 degrees | 0, 1 and 25 | 0, 1 and 7 | 0.63, 2.00 and 9.82 cm | 0.59, 1.70 and 5.95 cm |
-| 180 degrees | all, no pose | 6, 6 and 20 | none | 0.81, 2.15 and 7.44 cm |
-| 120 degrees | all, no pose | 48, 49 and 61 | none | 1.30, 3.56 and 11.46 cm |
+| 360 degrees | 1, 10 and 22 | 1, 10 and 20 | 0.49, 1.71 and 8.92 cm | 0.49, 1.70 and 8.94 cm |
+| 270 degrees | 2, 11 and 23 | 1, 11 and 23 | 0.60, 2.02 and 10.09 cm | 0.59, 2.01 and 9.99 cm |
+| 180 degrees | all, no pose | 9, 19 and 31 | none | 0.80, 2.38 and 9.89 cm |
+| 120 degrees | all, no pose | 36, 49 and 78 | none | 1.23, 3.62 and 13.10 cm |
+
+### Undecided figures
+
+These figures of the simulated drives are undecided.
+
+| Undecided figure | Release 1.0.0 | This version | Ratio, with its 95 % interval |
+| --- | --- | --- | --- |
+| Odometry, median, 3600 rays at one instant, 0.01 m | 0.48 cm | 0.51 cm | 1.062 (0.975 to 1.153) |
+| Odometry, 95th percentile, the same, 0.01 m | 3.92 cm | 3.83 cm | 0.978 (0.967 to 1.087) |
+| Odometry, 95th percentile, the same, 0.03 m | 12.19 cm | 12.29 cm | 1.008 (0.938 to 1.081) |
+
+Two counts of lost drives are undecided as well, both at a range noise of 0.10 m. With 360 degrees, this version loses 2 drives fewer, and the interval goes from 6 fewer to 2 more. With 270 degrees it loses as many, and the interval goes from 5 fewer to 6 more.
 
 ### Recordings of the trucks
 
@@ -165,19 +195,21 @@ The truck recordings are not fresh. Earlier versions ran on them, so they can on
 | Scanner | Path | Release 1.0.0 | This version | Wheel odometry |
 | --- | --- | --- | --- | --- |
 | R2000 UHD | 83 m | 3.8 cm | 3.4 cm | 103.5 cm |
-| LRS-4000 | 83 m | 10.6 cm | 6.1 cm | 34.8 cm |
-| LRS-4000 | 198 m | 5.5 cm | 5.0 cm | 70.0 cm |
-| LRS-4000 | 277 m | 9.6 cm | 5.6 cm | 60.4 cm |
+| LRS-4000 | 83 m | 10.6 cm | 6.4 cm | 34.8 cm |
+| LRS-4000 | 198 m | 5.5 cm | 5.2 cm | 70.0 cm |
+| LRS-4000 | 277 m | 9.6 cm | 5.3 cm | 60.4 cm |
 
-Three more recordings of the first truck, two of them with a standing truck, have other accuracy figures only. The mean ratio of this version to release 1.0.0 over all accuracy figures was 0.90 for the first scanner and 0.32 for the second one. That is the geometric mean over 62 and 90 figures. A single figure says little here. On two other recordings, a change of 1 % in one inner value of the matcher moved the median error between two scans from the same place by 10 to 22 %.
+Three more recordings of the first truck, two of them with a standing truck, have other accuracy figures only. The mean ratio of this version to release 1.0.0 over all accuracy figures of the odometry was 1.058 for the first scanner and 0.354 for the second one. That is the geometric mean over 62 and 90 figures. The bound was 1.05, so the first scanner is worse by the rule. For the corrections the mean ratio was 0.974 over 29 figures and 0.952 over 45. A single figure says little here. On two other recordings, a change of 1 % in one inner value of a development version moved the median error between two scans from the same place by 10 to 22 %.
 
-Some single figures got worse. On a recording with a standing truck, the median error between two scans from the same place rose from 0.01 to 0.11 cm. On another recording of the same scanner it rose from 0.03 to 0.20 cm.
+Some single figures got worse. On a recording with a standing truck, the median error between two scans from the same place rose from 0.01 to 0.14 cm. On another recording of the same scanner it rose from 0.03 to 0.17 cm. Without the first of these two recordings, the mean ratio of the first scanner is 0.971 over 48 figures. That was computed after the test, so it does not change the result.
 
 ### Where this version is worse
 
-This version is far worse than release 1.0.0 among many thin things, such as the trunks of a forest, when the scanner has 720 rays to a turn or fewer. The drives of this test hold no such place. In a simulated forest with 720 rays, 91 % of single matches ended 50 mm or more off, against 31 % with release 1.0.0. With 360 rays it was 96 % against 72 %. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) says how to notice it and what helps.
+This version is worse than release 1.0.0 among many thin things, such as the trunks of a forest, when the scanner has 720 rays to a turn. The drives of this test hold no such place. In a simulated forest with 720 rays, 51 % of single matches ended 50 mm or more off, against 33 % with release 1.0.0. With 360 rays it was 71 % against 73 %. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks) says how to notice it and what helps.
 
-A match also takes longer than with release 1.0.0, see [Performance](performance.md#the-time-of-a-scan-in-odometry-mode).
+Odometry mode is worse by the rule of this test on the recordings of the truck with the R2000 UHD, as [the figures of the trucks](#recordings-of-the-trucks) say.
+
+A match in odometry mode takes longer than with release 1.0.0. In the median it took 23 % longer with 3600 rays and 16 % longer with 9000 (measured), see [Performance](performance.md#the-time-of-a-scan-in-odometry-mode).
 
 ## What these experiments do not show
 

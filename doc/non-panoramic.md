@@ -7,7 +7,7 @@ Each statement on this page says where it comes from. "Measured" means that it w
 ## What to expect
 
 - Both modes give poses at every field of view that was measured, from 360 down to 90 degrees. In amelioration mode the scan has to be centred on the heading of the sensor.
-- A narrower sensor has larger errors and loses its way more often. At a range noise of 0.03 m, 6 of 216 simulated drives in odometry mode were lost with 360 degrees. It was 25 with 270 degrees, 40 with 180 and 74 with 120 (measured with the finished version).
+- A narrower sensor has larger errors and loses its way more often. At a range noise of 0.03 m, 10 of 120 simulated drives in odometry mode were lost with 360 degrees. It was 11 with 270 degrees, 19 with 180 and 49 with 120 (measured with the finished version).
 - Odometry mode now works with half a turn or less. Release 1.0.0 gave no pose in any drive there (measured).
 - From 360 down to 190 degrees, this version loses about as many of the 216 drives of the first table as release 1.0.0 (measured). In other places the two differ. Out of a hall and along the front of a building, release 1.0.0 lost all of 72 drives with 190, 200 and 220 degrees, and this version lost none (measured).
 - In two places a narrower sensor loses its path more often than with release 1.0.0 (all measured):
@@ -46,16 +46,7 @@ In corridors this version can do worse than release 1.0.0. A state of the code s
 
 ### Repeated with the finished version
 
-Four fields of view ran again with the version that this page belongs to, on the same 216 drives (measured). A second set of 216 other drives gave the same picture. [Experiments](experiments.md#this-version-against-release-100) has a comparison with release 1.0.0 on fresh drives.
-
-| Field of view | Lost drives at a range noise of 0.01, 0.03 and 0.10 m | Position error over 5 m |
-| --- | --- | --- |
-| 360 degrees | 0, 6 and 5 | 1.3 cm |
-| 270 degrees | 17, 25 and 28 | 1.9 cm |
-| 180 degrees | 31, 40 and 69 | 2.2 cm |
-| 120 degrees | 72, 74 and 143 | 2.9 cm |
-
-The error over 5 m is smaller at each of these views, and fewer drives are lost at the largest noise.
+Four fields of view ran again with the version that this page belongs to, on 120 other drives. None of them was in a bare corridor, so their counts do not belong beside those of the table above. [Experiments](experiments.md#short-simulated-drives-with-a-narrow-view) has the figures and compares them with release 1.0.0.
 
 A sensor that something covers for one scan loses its path about as often with the finished version as with the development version. The sensor saw 270 or 200 degrees, and 5 of its rays were left in the covered scan. Of 5184 drives, 1265 ended more than 0.1 m off, and 1278 with the development version (measured).
 
@@ -141,7 +132,7 @@ The node logs each of these warnings at most every ten seconds (read from the co
 | `Fewer than half of the rays of this scan with a range met a wall that the keyframe saw` | The node publishes the pose, and the pose may be wrong. |
 | `The first scan cannot be the keyframe` | The scan has no two neighbouring rays with a range on the same wall, or it sees too little. The node waits for a scan that can be the first keyframe. |
 
-The node has no warning of its own for rays that do not fix the pose. The covariance of a match is larger then, but it does not single out the wrong matches. Take the matches against an earlier scan with 90 degrees, and the largest standard deviation of the position that each covariance predicts. In the median it was 32 mm for the matches that ended far off, and 16 mm for the others. None of the 9965 matches was without a covariance (all measured). In amelioration mode it can be missing. This happens when the rays do not fix the pose, for example because all of them meet one straight wall. Against a map, 1301 of 9969 matches had no covariance with 90 degrees, 626 with 120 degrees, 194 with 150 degrees and 2 with 180 degrees (measured). With `covariance_source: match`, the node then publishes the squares of `xy_bound` and `t_bound` in place of a covariance of the match. [The covariance](chord.md#the-covariance) says what else it can and cannot tell.
+The node has no warning of its own for rays that do not fix the pose. The covariance of a match is larger then, but it does not single out the wrong matches. Take the matches against an earlier scan with 90 degrees, and the largest standard deviation of the position that each covariance predicts. In the median it was 32 mm for the matches that ended far off, and 16 mm for the others. None of the 9965 matches was without a covariance (all measured). In amelioration mode it can be missing. This happens when the rays do not fix the pose, for example because all of them meet one wall along the rows or the columns of the map. When that wall stands at a slant to the rows, the match has a covariance, and it is far too small along the wall. With 90 degrees, 3600 rays and a range noise of 0.03 m, the median error along a wall at 10 degrees was 124 mm. The covariance gave a deviation of 11 mm (measured on 200 matches). Against a map, 1301 of 9969 matches had no covariance with 90 degrees, 626 with 120 degrees, 194 with 150 degrees and 2 with 180 degrees (measured). With `covariance_source: match`, the node then publishes the squares of `xy_bound` and `t_bound` in place of a covariance of the match. [The covariance](chord.md#the-covariance) says what else it can and cannot tell.
 
 ## Settings that matter
 

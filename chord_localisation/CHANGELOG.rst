@@ -2,7 +2,7 @@
 Changelog for package chord_localisation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-2.0.0 (2026-12-31)
+2.0.0 (2027-01-01)
 ------------------
 * Corrects each scan for the motion of the sensor while the scanner took it, in
   both modes. In odometry mode the published pose is now the one at the stamp
@@ -33,6 +33,10 @@ Changelog for package chord_localisation
   falls no further. Fewer matches end at a wrong place when 35 % of the rays or
   more meet things that the map lacks. In a long corridor with 15 to 30 % of
   such rays, more matches do, by up to 1 in 100.
+  Among many thin things, such as the trunks of a forest, more matches in
+  odometry mode do too, at 720 rays to a turn. In a simulated forest it was 51 %
+  of the matches, against 33 % with release 1.0.0. The page
+  ``doc/troubleshooting.md`` says what helps.
 * Rewrites the comments of ``params_odometry.yaml`` and
   ``params_amelioration.yaml`` in plain words. Each comment says what the
   setting does and gives an example with numbers. No value changes.
@@ -85,11 +89,13 @@ Changelog for package chord_localisation
   blind sector. A match against several rings uses the new function
   ``isInsideOneOfSeveral``, which closes each gap with a straight edge.
 * Gives a match against a map no covariance when its rays do not fix the pose,
-  for example when all of them meet one straight wall. Before, rounding let some
-  of these matches have a covariance, and a few of those had a negative
-  variance. More matches now have no covariance when the sensor sees 150 degrees
-  or less. The node publishes the squares of ``xy_bound`` and ``t_bound`` for
-  them when ``covariance_source`` is ``match``. No pose changes.
+  for example when all of them meet one wall of a polygon, or one wall along the
+  rows or the columns of a grid. Before, rounding let some of these matches have
+  a covariance, and a few of those had a negative variance. A match in front of
+  one slanted wall of a grid still has a covariance that is far too small.
+  More matches now have no covariance when the sensor sees 150 degrees or less.
+  The node publishes the squares of ``xy_bound`` and ``t_bound`` for them when
+  ``covariance_source`` is ``match``. No pose changes.
 
 1.0.0 (2026-12-28)
 ------------------

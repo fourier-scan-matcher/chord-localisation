@@ -268,18 +268,18 @@ These settings belong to the matching method. Both modes read them. You should n
 | A correction is refused because the estimate names another frame | the frame of the estimate against `global_frame_id` |
 | A correction is refused because the place of the sensor on the robot cannot be read | the transform between `robot_frame_id` and the frame of the scan |
 | The log says that the published pose lies on the bound | the pose, which may be wrong. The start of the match can lie further from the true pose than `xy_bound` or `t_bound` |
-| The path of odometry mode goes wrong among tree trunks, posts or open racks | the number of rays of your scanner. With 720 rays to a turn or fewer this is a known fault of this version, see [A path that goes wrong among trunks or posts](doc/troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) |
+| The path of odometry mode goes wrong among tree trunks | the number of rays of your scanner. With 720 rays to a turn or fewer this is a known fault, see [A path that goes wrong among trunks](doc/troubleshooting.md#a-path-that-goes-wrong-among-trunks) |
 | The pose lies behind the sensor while it drives, or the node warns that a scan takes too long by its `time_increment` | the stamp and the `time_increment` of the scans, see [The times in the scans of a driver](doc/troubleshooting.md#the-times-in-the-scans-of-a-driver) |
 
 A refused correction publishes no pose. The reason is a sentence. `correct_once` returns it as its message. For an estimate that arrived on the topic, the node logs it as a warning, at most every ten seconds. [Troubleshooting](doc/troubleshooting.md) lists every reason for a refused correction and for a scan without a pose. It also says how far you can rely on the warning about the bounds.
 
-Odometry mode can lose its way without a warning. The shipped file was run on 216 simulated drives of a sensor that sees a whole turn. At a range noise of 0.01, 0.03 and 0.10 m, 0, 6 and 5 of them ended more than 1 m from the truth (measured). [Limits of odometry mode](doc/odometry-limits.md) says when this happens and what each start of a match can and cannot do.
+Odometry mode can lose its way without a warning. The shipped file was run on 120 simulated drives of a sensor that sees a whole turn. At a range noise of 0.01, 0.03 and 0.10 m, 1, 10 and 20 of them ended more than 1 m from the truth (measured). [Limits of odometry mode](doc/odometry-limits.md) says when this happens and what each start of a match can and cannot do.
 
 ## Performance
 
 These figures come from release 1.0.0, on simulated scans with a range noise of 0.03 m. The median position error of a match is 2.4 mm against a right map and 4.4 mm against an earlier scan. Against a map whose corners are off by a noise of 0.05 m it is 24.8 mm. One match takes about 0.3 ms on one core of an i7-13700H (all measured). [Performance](doc/performance.md) compares these figures with two earlier methods, and [How accurate it is](doc/chord.md#how-accurate-it-is) gives the other noise levels. [Experiments](doc/experiments.md) shows the paths of both modes on simulated drives of up to 1 km and on recordings of two trucks.
 
-On 12 fresh simulated drives with a range noise of 0.03 m, the median error of odometry mode over 20 m of path was 0.96 cm. With release 1.0.0 it was 2.6 cm. A match takes 24 to 34 % longer than with that release (all measured). [This version against release 1.0.0](doc/experiments.md#this-version-against-release-100) has the whole comparison. It also says where this version is worse, which is among tree trunks and posts with 720 rays to a turn or fewer.
+On 12 fresh simulated drives with a range noise of 0.03 m, the sensor moved for 20 ms during each scan. The median error of odometry mode over 20 m of path was 2.4 cm there, and 4.4 cm with release 1.0.0. When each scan was taken at one instant it was 2.4 cm with both versions (all measured). [This version against release 1.0.0](doc/experiments.md#this-version-against-release-100) has the whole comparison. It also says where this version is worse, which is among tree trunks with 720 rays to a turn, and by a small margin on the recordings of one of the two trucks.
 
 ## Licensing
 

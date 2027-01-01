@@ -85,11 +85,34 @@ The code turns a grid into closed polygons once, when the map arrives. Each matc
 
 It follows the boundary between the free cells and the others, with the free cell on its left. A corner is set where the boundary turns, and where the other side changes between occupied and unknown. A straight wall along a row therefore needs two corners, whatever its length is. A side beside an occupied cell is a wall. A side beside an unknown cell or at the end of the grid is a gap.
 
-- A wall runs through the middle of its cells, half a cell behind their sides. The map says that the surface lies somewhere in the cell, and the middle is the mean of all places in it (derived). A wall of one cell in width becomes a line that is seen from both sides.
+- A wall runs through the middle of its cells, half a cell behind their sides. The map says that the surface lies somewhere in the cell, and the middle is the mean of all places in it (derived). [The place of a wall in its cell](#the-place-of-a-wall-in-its-cell) compares this with walls on the sides. A wall of one cell in width becomes a line that is seen from both sides.
 - A single occupied cell would shrink to a point and stop no ray, so it keeps its four sides.
 - Two occupied cells can touch at a corner only, as in a thin wall that runs across the grid at 45 degrees. The boundary then turns left and stays beside the same free cell. The two cells belong to one wall, and no ray passes between them.
 - Moving the walls into the cells shortens a wall by half a cell at a free end. A ray that just met this end can pass it (derived).
 - A slanted wall becomes a staircase of cells, so its edges lie up to a part of a cell from the true wall (derived).
+
+### The place of a wall in its cell
+
+A wall could also run along the side of its cells that faces the free space. Both places are assumptions, because the grid only says that the wall lies somewhere in the cell. Two private copies of this version were compared on the same data, and they differ in this place only.
+
+The first table is for simulated corrections at a range noise of 0.01 m, over 12 drives in each row. The drives are the [long simulated drives](experiments.md#long-simulated-drives) of Experiments. The first number of a cell is the median position error and the second one the 95th percentile (all measured).
+
+| Grid | Walls in the middle | Walls on the sides |
+| --- | --- | --- |
+| Each cell that a wall touches, at a random slant | 0.19 and 0.59 cm | 1.46 and 3.17 cm |
+| From 10 % of the hits on | 0.56 and 1.28 cm | 1.83 and 3.74 cm |
+| From 25 % of the hits on | 0.36 and 0.98 cm | 1.31 and 2.68 cm |
+| From 50 % of the hits on | 0.84 and 1.81 cm | 0.69 and 1.60 cm |
+
+The second table is for three recorded maps. Nobody knows where the walls stood in the cells of these maps. The simulator drew a random depth for each cell, so the table holds under that assumption only (all measured).
+
+| Map | Walls in the middle | Walls on the sides |
+| --- | --- | --- |
+| A hall, 143 corrections | 0.70 and 1.90 cm | 0.99 and 2.13 cm |
+| A second hall, 2059 corrections | 1.54 and 4.57 cm | 1.91 and 4.43 cm |
+| A third hall, 2112 corrections | 0.87 and 1.66 cm | 0.50 and 1.15 cm |
+
+On 11 recordings of two trucks, each scan was corrected from two starts. The median distance between the two results was larger with walls on the sides in every recording, 1.83 times for the R2000 UHD and 1.89 times for the LRS-4000 (geometric means, measured). The 95th percentile of this distance was 1.60 and 1.01 times as large. It was smaller with walls on the sides on two recordings of the LRS-4000. There is no true pose on the trucks, and an error that is the same for both starts does not show.
 
 ## The harmonics and the transform
 
@@ -368,6 +391,26 @@ The next table gives the errors with missing rays, at a range noise of 0.03 m an
 | 10 % in one block | 2.5 and 19, 0.06 % | 4.9 and 77, 0.48 % |
 | 25 % in one block | 3.0 and 24, 0.02 % | 6.6 and 162, 2.29 % |
 
+## Three steps that were left out
+
+A development version had three more steps, and the finished version does not have them. The first one moved the end-points of an earlier scan onto straight walls that fit their neighbours, before they became the ring. This lowered the noise of the ring. The second one drew a slanted wall of a grid as one straight line in place of a staircase. The third one moved all walls of a grid together, by up to half a cell, to where they fitted the scan best.
+
+The second and the third step changed the map, each by an assumption of its own. CHORD takes a map as it is given, so they are gone although they made the corrections more accurate.
+
+The first step did harm among many thin things. In the forest of [the part on thin things](#many-thin-things-and-few-rays), 93 % of the matches with 720 rays ended 50 mm or more off with it. Without it that was 51 % (measured at a range noise of 0.01 m).
+
+Leaving the steps out costs accuracy. The table compares the two versions on the same data (measured). [Experiments](experiments.md#this-version-against-release-100) describes the drives.
+
+| Figure | With the steps | Without them |
+| --- | --- | --- |
+| Odometry in simulation, median over 20 m, 3600 rays at one instant, noise of 0.01, 0.03 and 0.10 m | 0.26, 0.99 and 5.2 cm | 0.51, 2.4 and 24.8 cm |
+| Corrections against an exact grid in simulation, median, the same noise | 0.05, 0.09 and 0.24 cm | 0.19, 0.25 and 0.42 cm |
+| Corrections against mapped grids in simulation, median, noise of 0.01 m, occupied from 10, 25 and 50 % of the hits | 0.34, 0.37 and 0.40 cm | 0.56, 0.35 and 0.84 cm |
+| Lost drives of 120 with a whole turn and 360 rays, the same noise | 1, 6 and 8 | 1, 10 and 20 |
+| Odometry on the trucks, median over 20 m, R2000 UHD and LRS-4000 | 3.4 and 5.4 cm | 3.4 and 5.4 cm |
+
+On the trucks, the error over 20 m does not change. Over all accuracy figures of the odometry, the mean ratio of the version without the steps to the one with them is 1.18 for the R2000 UHD and 1.10 for the LRS-4000 (geometric means over 62 and 90 figures).
+
 ## The jumps of an earlier scan
 
 The ring of an earlier scan joins the end-points of neighbouring rays. Where the scan jumped from a near wall to a far one, the edge between the two end-points is no wall. The function `scanToReference` marks such an edge as a jump.
@@ -425,7 +468,7 @@ In one simulated case, the RMS position error with the jumps unseen was 0.82 of 
 - An edge between two walls stays unmarked when its change lies below the limit. The rays that meet it still count, and the limit on the range differences bounds their pull (derived).
 - The rule takes the two measured rays beside a missing ray as neighbours. A wall changes the range about twice as much over two spacings as over one. On a steep wall, the edge across the missing ray can therefore be marked (derived).
 - At a range noise of 0.10 m, the treatment can make the heading of a path worse. Over 5 m of path, the heading error was 1.15 +- 0.07 times that with the jumps as walls. On a second set of 120 simulated drives it was 1.06 +- 0.07 times (measured on development versions, 95 % intervals). The second figure does not tell the two apart. The cause is not known.
-- When a sensor turns in equal steps, the heading errors of the single matches have the same sign and add up. A virtual range between two points of the ring is a mean of two noisy ranges. At the share t of the edge, its variance is `(1 - t)^2 + t^2` times that of one range, when the noise of the two is independent (derived). Noise therefore favours a pose at which the rays fall midway between those of the keyframe. At a range noise of 0.03 m, a match underestimated a turn by 0.0021 degrees for each degree. When the steps were unequal it was 0.0004 degrees (measured on a development version). The moved end-points hardly change this. At 3600 rays and a range noise of 0.01 m it was 0.00037 degrees with them and 0.00041 degrees without them (measured on a development version).
+- When a sensor turns in equal steps, the heading errors of the single matches have the same sign and add up. A virtual range between two points of the ring is a mean of two noisy ranges. At the share t of the edge, its variance is `(1 - t)^2 + t^2` times that of one range, when the noise of the two is independent (derived). Noise therefore favours a pose at which the rays fall midway between those of the keyframe. At a range noise of 0.03 m, a match underestimated a turn by 0.0021 degrees for each degree. When the steps were unequal it was 0.0004 degrees (measured on a development version). At 3600 rays and a range noise of 0.01 m it was 0.00041 degrees (measured on a development version).
 
 ## Several earlier scans
 
@@ -515,7 +558,7 @@ The error ratio divides each error by the deviation that the covariance of its o
 - In scan matching the covariance can be wrong in both directions. At a range noise of 0.03 to 0.10 m it is too large. The errors that it predicts in x and y are then 13 to 24 % above the real ones. With the jumps as walls it is about 5 %, over 0.01 to 0.10 m. At 0.01 m it is too small, with ratios of 1.06 to 1.10. At 0.20 m it is too small in x and y, with 1.09, and too large in the heading (all derived from measured ratios). The cause has not been looked for.
 - Against a right map, the covariance of the heading is too large by about 15 %. The jumps of the virtual scan are the likely cause. A ray that passes the end of a wall holds the heading more firmly than the slopes say (inferred). Matches in rooms without any jump would settle it.
 - Against a wrong map the covariance is far too small, for two reasons (derived). All rays on one wall share the error of that wall, and the covariance counts them as independent. The match also takes up the part of the error of the map that looks like a shift or a turn. No form that sees only the range differences can find that part.
-- 109 of the 4984 matches with about 10 rays left had no covariance (measured with this version).
+- 109 of the 4984 matches with about 10 rays left had no covariance (measured on a development version that also lowered the noise of the ring).
 
 ## The worst matches against a wrong map
 
@@ -722,7 +765,7 @@ A match that is faster than the limits is left out before the choice. When every
 
 The settings `match_reach_m` and `match_reach_rad` say how far a match can move its start. The node sets them from `xy_bound` and `t_bound`. They decide only whether `leftWheelsOut` or `leftPreviousMotionOut` tells of a scan whose second match was kept. A kept pose within reach of the first start agrees with the motion as far as a match can tell. `leftWheelsOut` also tells of a scan whose match from the wheels had no result.
 
-A second match costs the time of a match and is seldom kept. On four recordings of two trucks, 47 % of the scans were matched twice with a view cut to 270 degrees, and 51 % with 180. The share is 4 to 46 % on the truck with 3600 rays and 81 to 96 % on the truck with 9000 rays. One second match of 13237 was kept. The shipped file was also run on 216 simulated drives at a range noise of 0.03 m. With 360 degrees, 5.8 % of the scans were matched twice. It was 9.2 % with 270 degrees and 18.7 % with 90. The match from the last pose was kept in 0, 7 and 234 of about 256000 scans (all measured with this version).
+A second match costs the time of a match and is seldom kept. On four recordings of two trucks, 47 % of the scans were matched twice with a view cut to 270 degrees, and 51 % with 180. The share is 4 to 46 % on the truck with 3600 rays and 81 to 96 % on the truck with 9000 rays. One second match of 13237 was kept. The shipped file was also run on 216 simulated drives at a range noise of 0.03 m. With 360 degrees, 5.8 % of the scans were matched twice. It was 9.2 % with 270 degrees and 18.7 % with 90. The match from the last pose was kept in 0, 7 and 234 of about 256000 scans (all measured on a development version).
 
 The table shows what the second match gains. The same 216 drives ran with a private copy of the code that matches a scan again only when the match from the wheels has no result. The wheel odometry is exact. In the rows with a jump, it jumps backwards once, at half of the drive. A drive is lost when it ends more than 1 m off, and the range noise is 0.03 m (all measured).
 
@@ -1231,8 +1274,16 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 
 ## Known weak points
 
-- Among many thin things, odometry with 720 rays or fewer is far worse than with release 1.0.0. [Many thin things and few rays](#many-thin-things-and-few-rays) gives the figures and the two causes.
+- Among many thin things, odometry with 720 rays or fewer often ends at a wrong place, and at 720 rays more often than with release 1.0.0. [Many thin things and few rays](#many-thin-things-and-few-rays) gives the figures and the cause.
 - Take a long corridor in which 15 to 30 % of the rays meet things that the map lacks. More matches end at a wrong place there than with a limit that is taken once, as in release 1.0.0. The settled limit also costs accuracy against an earlier scan whose ranges come in coarse steps. [Where the settled limit loses](#where-the-settled-limit-loses) gives the figures.
+- The steps of a slanted wall can feign a hold along the wall. A sensor that sees nothing but one such wall gets a covariance, although nothing fixes its place along the wall. The table is for a wall at 10 degrees to the rows, cells of 0.05 m and a view of 90 degrees. The sensor stood 2 to 4 m before the wall, and each row has 200 matches (measured with this version). Release 1.0.0 gave the same figures. The code does not look for this case.
+
+  | Rays and range noise | Median error along the wall | Median deviation that the covariance gives |
+  | --- | --- | --- |
+  | 720 rays, 0.01 m | 108 mm | 102 mm |
+  | 3600 rays, 0.01 m | 114 mm | 24 mm |
+  | 3600 rays, 0.03 m | 124 mm | 11 mm |
+
 - The search for the heading fails from some starts in a room about 1 m wide.
 - In a room that looks the same after a turn, the stages can turn the heading away from the true one.
 - Against a wrong map, the largest position errors are above those of FSM.
@@ -1253,24 +1304,25 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 
 ### Many thin things and few rays
 
-Among many thin things, a scanner with few rays gets far worse matches against an earlier scan than with release 1.0.0. Two changes cause this, which are the settled limit of the last stage and the moved end-points of the ring.
+Among many thin things, many matches of a scanner with few rays against an earlier scan end at a wrong place. At 720 rays this happens more often than with release 1.0.0, because the limit of the last stage settles.
 
 The scene is a simulated forest. It has 500 round trunks with a radius of 0.05 to 0.15 m, spread at random over 60 by 60 m. A wall goes around them. The second scan was taken up to 0.15 m away along x and along y and up to 0.3 rad further. The match started at the pose of the earlier scan. The table gives how many of 2000 matches ended 50 mm or more from the truth. The three numbers of a cell are for a range noise of 0.01, 0.03 and 0.10 m. The first column was measured with release 1.0.0 and the second one with this version.
 
 | Rays | Release 1.0.0 | This version |
 | --- | --- | --- |
-| 360 | 1443, 1448 and 1432 | 1924, 1925 and 1920 |
-| 720 | 610, 612 and 549 | 1827, 1819 and 1829 |
-| 3600 | 47, 61 and 101 | 49, 44 and 71 |
+| 360 | 1466, 1464 and 1458 | 1422, 1446 and 1397 |
+| 720 | 654, 640 and 584 | 1024, 1042 and 864 |
+| 3600 | 37, 35 and 113 | 36, 31 and 100 |
 
-At 720 rays this is 27 to 31 % with release 1.0.0 and 91 % with this version. The next figures show which change does it, at 720 rays and a noise of 0.01 m. With the new cast, the straight walls and the depth, 30 % of 1000 matches ended 50 mm or more off. With the settled limit added it was 52 %. With the moved end-points added as well it was 91 % (measured on development versions).
+At 720 rays this is 29 to 33 % with release 1.0.0 and 43 to 52 % with this version. The next figures show which change does it, at 720 rays and a noise of 0.01 m. With the new cast and without the settled limit, 30 % of 1000 matches ended 50 mm or more off. With the settled limit added it was 52 % (measured on development versions).
 
-- The settled limit is the first cause. After a small move of the sensor, a ray often meets another trunk than before. When this happens to more than half of the rays, the median range difference says nothing about the noise. At 720 rays and a noise of 0.01 m, the first limit of the last stage was 2.5 m in the median. It settled at 0.28 m, and 47 % of the rays stayed within it (measured with this version, against the end-points as the scan gave them). The last stage then follows these rays to a wrong place (inferred). A count of the rays within the limit that meet the same trunk in both scans would settle it. Against the moved end-points the limit was 25 m, and 99 % of the rays stayed within it (measured with this version). So the moved end-points may do the harm alone there (inferred). A run of this version with the limit taken once would settle it.
-- The moved end-points are the second cause. The code reads the noise of the earlier scan from the second differences of its ranges. When neighbouring rays meet different trunks, these differences hold the distances between the trunks. At 720 rays the code read a noise of 5.9 m in the median, and at 360 rays 9.6 m, whatever noise the ranges had. At 3600 rays it read 16, 45 and 149 mm for a noise of 10, 30 and 100 mm (all measured with this version). With a noise of metres, the end-points of different trunks agree with one straight wall, and they move onto walls that do not exist (derived). The same reading sets the limit for a jump. At 720 rays 0.3 % of the edges were marked as jumps, and at 3600 rays it was 13 % (measured with this version).
+After a small move of the sensor, a ray often meets another trunk than before. When this happens to more than half of the rays, the median range difference says nothing about the noise. At 720 rays and a noise of 0.01 m, the first limit of the last stage was 2.5 m in the median. It settled at 0.28 m, and 47 % of the rays stayed within it (measured on a development version with the same ring). The last stage then follows these rays to a wrong place (inferred). A count of the rays within the limit that meet the same trunk in both scans would settle it.
 
-Open racks show the same fault in a milder form. The scene has a post every 0.9 m along four rows, and goods behind the posts in 60 % of the bays. The scans had 360 rays and a range noise of 0.01, 0.03 and 0.10 m. The median position error was 3.1, 6.8 and 12.4 mm with release 1.0.0. With this version it was 3.3, 7.1 and 15.1 mm (measured with each version). The code read a noise of 104 mm in the median from such scans, where 10 mm was true (measured with this version). One end-point moved by 1.0 m. Even without noise, 10 % of the end-points moved (measured on a development version).
+The rule for a jump does not work in such a scene either. The code reads the noise of the earlier scan from the second differences of its ranges. When neighbouring rays meet different trunks, these differences hold the distances between the trunks. At 720 rays the code read a noise of 5.9 m in the median, and at 360 rays 9.6 m, whatever noise the ranges had. At 3600 rays it read 16, 45 and 149 mm for a noise of 10, 30 and 100 mm. The limit for a jump follows this reading. At 720 rays 0.3 % of the edges were marked as jumps, and at 3600 rays it was 13 % (all measured on a development version with the same rule).
 
-A scanner with more rays avoids the fault in the forest. No number of rays between 720 and 3600 was measured. A lower `size_scan` takes rays away, so it can bring the fault to a scanner that has enough of them (derived). These figures are single matches. No drive was run in such a scene, so nobody has measured how far a path goes wrong.
+Open racks do not show this loss. The scene has a post every 0.9 m along four rows, and goods behind the posts in 60 % of the bays. The scans had 360 rays and a range noise of 0.01, 0.03 and 0.10 m. The median position error was 3.1, 7.0 and 12.4 mm with release 1.0.0, and 2.8, 6.6 and 12.4 mm with this version (measured with each version on 2000 matches).
+
+A scanner with 3600 rays avoids the fault in the forest. No number of rays between 720 and 3600 was measured. A lower `size_scan` takes rays away, so it can bring the fault to a scanner that has enough of them (derived). These figures are single matches. No drive was run in such a scene, so nobody has measured how far a path goes wrong.
 
 ### Where the settled limit loses
 
@@ -1278,7 +1330,7 @@ The limit settles at the pose at which the last stage starts, before that stage 
 
 In a long corridor, only the rays that meet the end walls fix the position along it. When the start of the last stage is 5 cm off along the corridor, the range differences of these rays are about 5 cm. With 20 % of wrong rays, the limit was 53 mm when it was taken once, and 40 mm after it had settled (measured on a development version). The settled limit leaves these rays out, and then nothing pulls the pose along the corridor (inferred). A count of the rays to the end walls within the limit would settle it. [The table of the settled limit](#the-limit-that-settles) counts the matches that ended more than 30 mm off. Some of them do so only because the limit settles. At 15, 20, 25 and 30 % of wrong rays these were 12, 24, 25 and 32 of 3000 matches (measured with this version).
 
-Ranges in coarse steps are the second case. The sensor was in the hall of the same table, and 30 % of the rays were wrong. The match ran against the ring of the scan before. Between the two scans the sensor moved by 20 mm along x and by 10 mm along y. The table gives the RMS position error over 1000 matches (measured with this version).
+Ranges in coarse steps are the second case. The sensor was in the hall of the same table, and 30 % of the rays were wrong. The match ran against the ring of the scan before. Between the two scans the sensor moved by 20 mm along x and by 10 mm along y. The table gives the RMS position error over 1000 matches (measured on a development version that also lowered the noise of the ring).
 
 | Step of the ranges | Range noise | Limit taken once | Settled limit |
 | --- | --- | --- | --- |
@@ -1288,8 +1340,8 @@ Ranges in coarse steps are the second case. The sensor was in the hall of the sa
 | 50 mm | 3 mm | 1.83 mm | 13.5 mm |
 | 50 mm | 10 mm | 2.20 mm | 13.4 mm |
 
-- Without wrong rays, steps of 10 mm and a noise of 1 mm gave 0.65 mm and 1.27 mm. Steps of 50 mm gave 22.4 mm with both limits. That is the whole way that the sensor had moved, so no match saw the motion (measured with this version).
-- A sensor that stands still can get a covariance of nearly 0. This happens when more than half of the rays within the limit have the same range as in the scan before. The limit is then the rounding error of the cast, and it is not exactly 0. Take steps of 10 mm, a noise of 3 mm and 30 % of wrong rays. With the limit taken once, the reported deviation of the position was 0.46 mm in the median. With the settled limit it was below 1e-12 mm. Without wrong rays it was below 1e-12 mm with both limits (measured with this version). The pose itself had an RMS error of 0.2 mm at most in these two cases. A caller that weighs the pose by such a covariance trusts it without limit.
+- Without wrong rays, steps of 10 mm and a noise of 1 mm gave 0.65 mm and 1.27 mm. Steps of 50 mm gave 22.4 mm with both limits. That is the whole way that the sensor had moved, so no match saw the motion (measured on a development version that also lowered the noise of the ring).
+- A sensor that stands still can get a covariance of nearly 0. This happens when more than half of the rays within the limit have the same range as in the scan before. The limit is then the rounding error of the cast, and it is not exactly 0. Take steps of 10 mm, a noise of 3 mm and 30 % of wrong rays. With the limit taken once, the reported deviation of the position was 0.46 mm in the median. With the settled limit it was below 1e-12 mm. Without wrong rays it was below 1e-12 mm with both limits (measured on a development version that also lowered the noise of the ring). The pose itself had an RMS error of 0.2 mm at most in these two cases. A caller that weighs the pose by such a covariance trusts it without limit.
 - When the noise grows with the range, the median comes from the near walls. The settled limit then drops good rays to far walls, and the covariance is too small. An example is a corridor of 12 m, with a noise of 1 mm plus 1 % of the range and 20 % of wrong rays. The RMS position error was 9.7 mm there. With the limit taken once it was 8.3 mm (measured on a development version, over the matches that ended within 30 mm).
 
 ## The settings
@@ -1385,7 +1437,7 @@ The tests check what a caller sees, through the public headers and the running n
 | The settled limit, with up to 45 % of wrong rays | The true pose, over 100 noisy draws | Four deviations of a least-squares fit to the right rays alone |
 | The covariance | The RMS error of many noisy scans over the RMS deviation that the covariances give | 0.85 to 1.15, and 0.75 to 1.3 with half of the rays missing in both scans |
 | The covariance in front of two walls that are nearly in line, in a room and in one ten times as large | The same ratio | 0.85 to 1.15 |
-| No covariance | None when one ray alone fixes a direction, none from three rays, and none from 100 noisy scans of one straight wall of a map, at a slant to the axes and along one | none |
+| No covariance | None when one ray alone fixes a direction, none from three rays, and none from 100 noisy scans of one straight wall of a polygon, at a slant to the axes and along one | none |
 | Three earlier scans | The error against one of them, over 200 noisy draws. The derived ratio is 0.82. | 0.9 of that error |
 | A match that sees past the end of a wall | The mean error across the wall over 1000 noisy draws, which is 0. Without the jumps of the ring it is not. | Three standard errors |
 | The bounds, the restarts and the acceptance test | The bounds around the initial estimate, the order of the given poses, and the result with the least spread | 1e-12 for rounding |

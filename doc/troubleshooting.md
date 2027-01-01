@@ -111,9 +111,9 @@ When several calls of `correct_once` arrive at the same moment, the node can lea
 
 With Cyclone DDS no call was left waiting in 36000 calls (measured). A single call at a time does not meet this fault (inferred, because it needs a second request that arrives while the first one is taken).
 
-## A path that goes wrong among trunks or posts
+## A path that goes wrong among trunks
 
-Odometry mode can go wrong in a place with many thin things, such as the trunks of a forest. This happens when the scanner has 720 rays to a turn or fewer. This version is far worse there than release 1.0.0. Open racks with many posts show the same fault in a milder form.
+Odometry mode can go wrong in a place with many thin things, such as the trunks of a forest. This happens when the scanner has 720 rays to a turn or fewer. At 720 rays this version is worse there than release 1.0.0.
 
 What you see is a path that does not follow the sensor, with wrong steps of 5 cm and more. This follows from the single matches below, and no drive was measured in such a place (inferred). The node publishes these poses like any other. It warns only when a result lies on a bound, or when `range_noise` is set and the result fails its test.
 
@@ -121,13 +121,13 @@ The table gives the share of the matches against an earlier scan that ended 50 m
 
 | Rays to a turn | Release 1.0.0 | This version |
 | --- | --- | --- |
-| 360 | 72 % | 96 % |
-| 720 | 31 % | 91 % |
+| 360 | 73 % | 71 % |
+| 720 | 33 % | 51 % |
 | 3600 | 2 % | 2 % |
 
-Two rules that are new in this version cause the fault. The first one drops more of the rays that disagree with the keyframe at the end of a match. With this rule alone the share at 720 rays was 52 %, in place of 30 %. The second one smooths the noise of the keyframe. Neighbouring rays meet different trunks in a forest, and the matcher takes the steps between them for noise. It then moves points of the keyframe to places where nothing stands. With both rules the share was 91 % (measured on development versions). [Maintaining CHORD](chord_maintenance.md#many-thin-things-and-few-rays) gives the figures for each of the two.
+With 720 rays, neighbouring rays meet different trunks, and a small move of the sensor changes which trunk a ray meets. Many rays then disagree with the keyframe although the trunks stand still. This version drops more of the rays that disagree at the end of a match than release 1.0.0 does. This rule raised the share at 720 rays from 30 to 52 % (measured on development versions). [Maintaining CHORD](chord_maintenance.md#many-thin-things-and-few-rays) gives more figures.
 
-- Use a scanner with more rays. With 3600 rays this version was no worse than release 1.0.0. No number of rays between 720 and 3600 was measured.
+- Use a scanner with more rays. With 3600 rays 2 % of the matches ended that far off, with either version. No number of rays between 720 and 3600 was measured.
 - Keep `size_scan` at 0 when your scanner has many rays. A lower number takes rays away and can bring the fault back (derived).
 - No setting of the node is known to help a scanner with few rays. In a simulated room with plain walls the fault did not appear. With 360 rays and a range noise of 0.01 m, the mean error there was 1.3 mm (measured with this version).
 
@@ -141,7 +141,7 @@ A newer map lowers the share of such rays when the things stay where they are, a
 
 ## A covariance of almost 0
 
-A sensor that stands still can get a covariance of almost 0 in odometry mode. This happens when the driver gives its ranges in coarse steps, so that most ranges are the same from scan to scan. With steps of 10 mm and a noise of 3 mm, the reported deviation of the position was below 1e-12 mm in the median (measured with this version). The RMS error of the position was 0.2 mm at most. A filter that weighs the pose by this covariance would trust it without limit. Give such a filter a least covariance of your own.
+A sensor that stands still can get a covariance of almost 0 in odometry mode. This happens when the driver gives its ranges in coarse steps, so that most ranges are the same from scan to scan. With steps of 10 mm and a noise of 3 mm, the reported deviation of the position was below 1e-12 mm in the median (measured on a development version that also lowered the noise of the keyframe). The RMS error of the position was 0.2 mm at most. A filter that weighs the pose by this covariance would trust it without limit. Give such a filter a least covariance of your own.
 
 ## The bounds of the estimate
 
