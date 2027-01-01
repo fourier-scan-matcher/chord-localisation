@@ -51,11 +51,10 @@ struct OccupancyGrid
  *
  * Its edges run along the rows and the columns. An edge beside an occupied
  * cell is a wall. It runs through the middle of that cell, because the grid
- * does not say where in the cell the surface lies. The reference therefore
- * allows a depth of up to half a cell. A single occupied cell with no occupied
- * cell around it keeps its four sides. An edge beside an unknown cell or beside
- * the end of the grid is a gap. A free area that no occupied cell borders is
- * left out, because no ray from there meets a wall.
+ * does not say where in the cell the surface lies. A single occupied cell with
+ * no occupied cell around it keeps its four sides. An edge beside an unknown
+ * cell or beside the end of the grid is a gap. A free area that no occupied
+ * cell borders is left out, because no ray from there meets a wall.
  *
  * @param[in] grid The grid.
  * @param[in] occupied_from The least occupancy of an occupied cell, in percent.

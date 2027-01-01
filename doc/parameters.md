@@ -133,11 +133,11 @@ With `covariance_source: match`, the covariance is that of the pose of the robot
 
 ## Walls and unknown cells of the map
 
-A wall runs through the middle of its cells, because a grid does not say where in a cell the surface lies. A match can then move all walls together by up to half a cell, see `least_depth_share` in [Settings of the CHORD estimate](#settings-of-the-chord-estimate). No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
+A wall runs through the middle of its cells, because a grid does not say where in a cell the surface lies. No wall is known at a cell of which nothing is known, whatever `occupancy_threshold` is. A ray that meets such a cell takes no part in the match.
 
 ## Settings of the CHORD estimate
 
-These settings belong to the matching method. Both modes read them, except `least_depth_share`, which only amelioration mode reads and which stands only in its shipped file. You should not need to change them, which is why they stand last on this page and in the shipped files. The defaults are those of the library, both shipped files hold the same values for the settings that they share, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. That trial did not change `least_depth_share`. [The settings](chord_maintenance.md#the-settings) gives the trial and the reason for each default.
+These settings belong to the matching method. Both modes read them. You should not need to change them, which is why they stand last on this page and in the shipped files. The defaults are those of the library, both shipped files hold the same values, and the node works without a change to any of them. They were chosen in trials on simulated matches. In one trial, 15 of 18 changes to them moved the mean position error by less than 4 %, and the other three made it worse. [The settings](chord_maintenance.md#the-settings) gives the trial and the reason for each default.
 
 | Parameter | Description | Default |
 | --- | --- | --- |
@@ -157,6 +157,5 @@ These settings belong to the matching method. Both modes read them, except `leas
 | `last_stage_steps` | The most steps of the last stage, which comes after the schedule and compares the ranges themselves. | 10 |
 | `last_stage_tries` | How often one step of the last stage is solved before that stage ends. | 4 |
 | `last_stage_tolerance` | The last stage ends at a step shorter than this share of the standard deviation of the result. With 0.1 and a result that is certain to 2 mm, that is a step of less than 0.2 mm. | 0.1 |
-| `least_depth_share` | Read in amelioration mode only. The last stage can move all walls of the map together by up to half a cell, because a cell does not say where in it the wall stands. It does so when two conditions hold. The first one is about what such a move of the walls does to the ranges, as a sum of squares over the rays. More than this share of the sum has to be something that no move of the sensor does as well. A sensor that sees one wall only, or two walls that meet in a corner, has no such share. With 0.05, about 22 % of the change of the ranges has to be left, because the root of 0.05 is 0.22 (derived). The second one is that the noise of the scan leaves the depth uncertain by less than half a cell. With 1.0 the walls always stay where the map draws them. | 0.05 |
 | `acceptance_deviations` | The pass mark of the acceptance test is this number times the noise of a range difference, plus `acceptance_offset`. | 4.0 |
 | `acceptance_offset` | What is added to the pass mark of the acceptance test, in metres. | 0.001 |

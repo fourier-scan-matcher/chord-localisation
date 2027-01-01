@@ -268,20 +268,6 @@ TEST(GridToReference, LeavesOutFreeAreaWithoutWall)
       .outline.size());
 }
 
-/** @brief The walls of a grid may lie up to half a cell from their drawn place,
- * and those of a polygon or of a scan lie where they are drawn. */
-TEST(GridToReference, BoundsDepthByHalfCell)
-{
-  const OccupancyGrid grid = gridWithBlocks(furnished_room);
-  const Reference ring = scanToReference(
-    scanAt({2.6, 1.9, 0.4}, irregularRoom(), 360), {2.6, 1.9, 0.4}, {});
-
-  EXPECT_DOUBLE_EQ(gridToReference(grid, occupied_from).depth_bound_m,
-    0.5 * grid.resolution_m);
-  EXPECT_EQ(Reference{irregularRoom()}.depth_bound_m, 0.0);
-  EXPECT_EQ(ring.depth_bound_m, 0.0);
-}
-
 /** @brief A cell counts as occupied from the given occupancy on. */
 TEST(GridToReference, TakesCellsFromThresholdOnAsOccupied)
 {

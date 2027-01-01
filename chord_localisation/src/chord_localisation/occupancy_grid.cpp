@@ -63,8 +63,7 @@ constexpr std::size_t direction_count = 4;
 constexpr std::array<int, direction_count> column_steps{1, 0, -1, 0};
 constexpr std::array<int, direction_count> row_steps{0, 1, 0, -1};
 
-/** @brief How far a wall lies behind the side of its cells, in cells. It is
- * also how far the surface can lie from there. */
+/** @brief How far a wall lies behind the side of its cells, in cells. */
 constexpr double wall_depth = 0.5;
 /** @brief A turn to the right, as steps through the directions. */
 constexpr std::size_t right_turn = direction_count - 1;
@@ -207,7 +206,6 @@ Reference BoundaryTracer::trace()
       }
     }
   }
-  reference_.depth_bound_m = wall_depth * grid_.resolution_m;
   return std::move(reference_);
 }
 

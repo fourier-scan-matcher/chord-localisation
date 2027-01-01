@@ -2,13 +2,13 @@
 
 This page is for the people who change the code. It gives the reasons and the numbers behind the code, the settings and the tests. [How CHORD works](chord.md) explains the method first, and this page uses its words. [The README](../README.md) says how to build and run the package.
 
-Each figure has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. With these rules, 24 simulated drives of 100 to 500 m with 3600 rays had the same errors, at a range noise of 0.01, 0.03 and 0.10 m (measured with this version). "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. The parts on sensors that do not see a whole turn, and on when a scan can become the keyframe, describe rules that release 1.0.0 does not have. Their figures come from a development version with these rules, and "this version" stands for that one there. It did not yet have the settled limit, the depth of the walls of a grid and the correction for the motion during a scan. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
+Each figure has a label. "Measured" means that a run of the matching code of release 1.0.0 gave the figure, in simulation. "Measured with this version" means that the code that this page describes gave it. The figures of odometry mode with this label come from the state just before the rules for sensors that do not see a whole turn were added. With these rules, 24 simulated drives of 100 to 500 m with 3600 rays had the same errors, at a range noise of 0.01, 0.03 and 0.10 m (measured with this version). "Measured on a development version" means that an earlier state of the matching code gave it, and the text says what differs where that matters. The parts on sensors that do not see a whole turn, and on when a scan can become the keyframe, describe rules that release 1.0.0 does not have. Their figures come from a development version with these rules, and "this version" stands for that one there. It did not yet have the settled limit and the correction for the motion during a scan. "Derived" means that the figure follows by arithmetic or algebra. "Inferred" means that the statement fits the measurements but is not proved by them, and the text names the measurement that would settle it. A figure after "+-" is two standard errors, unless the text says otherwise.
 
 ## How the figures were made
 
 Most figures come from simulated matches whose true pose is known. This part says how a match was drawn, so that a reader can judge the figures and draw such matches again.
 
-Most figures of this page were measured with release 1.0.0, and nobody has measured them again. The matching code has changed since then in four places. These are the cast, the depth of the walls of an occupancy grid, the limit of the last stage, and the rules for sensors that do not see a whole turn. A figure that was measured with this version says so where it stands.
+Most figures of this page were measured with release 1.0.0, and nobody has measured them again. The matching code has changed since then in three places. These are the cast, the limit of the last stage, and the rules for sensors that do not see a whole turn. A figure that was measured with this version says so where it stands.
 
 ### The simulated matches
 
@@ -85,7 +85,7 @@ The code turns a grid into closed polygons once, when the map arrives. Each matc
 
 It follows the boundary between the free cells and the others, with the free cell on its left. A corner is set where the boundary turns, and where the other side changes between occupied and unknown. A straight wall along a row therefore needs two corners, whatever its length is. A side beside an occupied cell is a wall. A side beside an unknown cell or at the end of the grid is a gap.
 
-- A wall runs through the middle of its cells, half a cell behind their sides. The map says that the surface lies somewhere in the cell, and the middle is the mean of all places in it (derived). [The depth of the walls](#the-depth-of-the-walls) says how a match corrects this place. A wall of one cell in width becomes a line that is seen from both sides.
+- A wall runs through the middle of its cells, half a cell behind their sides. The map says that the surface lies somewhere in the cell, and the middle is the mean of all places in it (derived). A wall of one cell in width becomes a line that is seen from both sides.
 - A single occupied cell would shrink to a point and stop no ray, so it keeps its four sides.
 - Two occupied cells can touch at a corner only, as in a thin wall that runs across the grid at 45 degrees. The boundary then turns left and stays beside the same free cell. The two cells belong to one wall, and no ray passes between them.
 - Moving the walls into the cells shortens a wall by half a cell at a free end. A ray that just met this end can pass it (derived).
@@ -295,7 +295,6 @@ The stages leave three things undone. They leave out what the harmonics above 64
 - A step has no damping until a try fails to lower the cost. The next try then has the damping `max(damping, damping_start) * damping_up`.
 - The stage ends when `sqrt(step' * H * step) / deviation` is below `last_stage_tolerance`. Here `H` is the matrix of the normal equations, and `deviation` is the limit divided by `limit_deviations`. `H` divided by the square of the deviation is the inverse of the covariance of a least-squares estimate. The figure is therefore the length of the step in deviations of the estimate (derived). It needs no setting in metres or radians.
 - The stage does not run when the limit is zero or infinite. That happens at a perfect fit, and when no ray counts.
-- Against an occupancy grid, [the depth of the walls](#the-depth-of-the-walls) can be a fourth unknown beside x, y and heading.
 
 Without its steps, the median heading error grows by 1 to 10 %. The mean position error grows by 2.7 +- 0.8 % against a right map and by 1.5 +- 0.5 % against a wrong map. In scan matching it falls instead. The fall is 1.9 +- 0.8 % at a range noise of 0.03 m and 0.8 +- 0.4 % at 0.10 m (measured). So the last stage pays against a map, and in scan matching it trades a little position for heading. The covariance needs the last stage, because it takes the rays and the limit of that stage.
 
@@ -336,59 +335,6 @@ The next table shows what the rule does. The wrong rays lie in eight blocks arou
 | 50 % | 1742 and 1209 | 2528 and 307 | 1892 and 784 |
 
 From 35 % on the rule gains in all three. In the corridor it loses below that. [Where the settled limit loses](#where-the-settled-limit-loses) says why.
-
-## The depth of the walls
-
-Against an occupancy grid, the last stage solves how deep all walls together lie behind their drawn place, beside x, y and heading.
-
-### Why there is a depth
-
-A grid does not say where in a cell the surface lies, so each wall is drawn through the middles of its cells. The error of that place is largely the same for all walls, because one program marks all cells by one rule. The table shows it on 150 simulated grids with 10 matches each, at 3600 rays and a range noise of 0.01 m. In the last three rows, 80 simulated scans marked the cells, and a cell is occupied from a share of hits on. A cell gives the mean position error in millimetres (measured on a development version).
-
-| How the cells were marked | Release 1.0.0 | With the depth |
-| --- | --- | --- |
-| Each cell that a wall touches | 2.48 | 2.17 |
-| Each cell that holds a piece of wall of at least half a cell in length | 3.06 | 2.05 |
-| From 10 % of the hits on | 6.36 | 4.12 |
-| From 25 % of the hits on | 3.36 | 3.42 |
-| From 50 % of the hits on | 8.95 | 4.24 |
-
-The change in the fourth row is no larger than chance explains. Its 95 % interval goes from -1 to +4 % (measured on a development version).
-
-### The equation
-
-Let all walls lie deeper than drawn by D, along their normals. Let a be the angle between ray i and the normal of its wall. The range of the ray then grows by `D / cos(a)`. The relative slope t of the ray is the tangent of a, so this is `D * sqrt(1 + t^2)` (derived). The root is the rate of the depth.
-
-- The code computes the root for the two changes beside a ray and takes their mean, as it does for the slopes. The last ray before a gap has one change only, and takes the root of its own slope. The root of the mean slope is wrong beside a corner. It doubled the false information there, with 0.187 against 0.090 (computed for two exact walls).
-- The code takes the depth out of the equations first and keeps it within its bound. The pose is then the best one with that depth. The damping acts on x, y and heading only.
-- A trial is judged by its own depth and its own rates.
-- The first depth comes from the equations at the chosen pose. The limit is then taken once more from the range differences that are left after this depth, and the lower of the two limits holds.
-- The length of a step that ends the stage counts the depth too.
-
-### The bound
-
-The bound is half a cell to either side, and the reference carries it as `depth_bound_m`. A polygon and the ring of a scan have the bound 0. The code then solves no depth, and the result is that of three unknowns.
-
-Half a cell follows from the grid when the wall passes through the front cell (derived). A mapping program with scattered end-points can mark a cell before or behind the wall. Half a cell is then enough on average while the scatter across the wall stays below about 0.4 cells (derived). The scatter is not in the grid, so the code cannot know it.
-
-### When the depth is solved
-
-The code solves the depth only when the scan fixes it. Take the sum of the squared rates of the rays within the limit. Let S be the part of this sum that is left after x, y and heading have explained what they can. The depth is solved when both of these hold:
-
-- S is more than `least_depth_share` of the sum.
-- One deviation of the depth is smaller than its bound. That deviation is the deviation of the range differences divided by the root of S (derived).
-
-Otherwise the depth stays 0, and the field `depth_m` of the result is empty.
-
-The first rule is there for a sensor that sees one wall, or two walls that meet in a corner. A depth then does the same to nearly all ranges as a move of the sensor. Only the rays beside corners say otherwise, and their rates are not exact. With the second rule alone, the position error in a corner rose from 0.47 to 24.8 mm (measured on a development version). In simulated scenes in which the depth cannot be found, the share was at most 0.015 in 95 % of the matches. In scenes in which it can be found, it was at least 0.26 in 95 % of them. On two recordings of trucks it was at least 0.09 in 95 %. These shares were measured on a development version that drew a slanted wall of a grid as one straight line. The default of 0.05 is a choice between them and does not follow from them. A slanted wall in steps can lift the share above it, as the [known weak points](#known-weak-points) say.
-
-### What a result says about the depth
-
-The field `depth_m` is positive when the walls lie behind their drawn place. After a failed acceptance test, the depth of the best restart goes into the result together with its pose. The virtual scan and the spread of a result do not contain the depth (read from the code).
-
-A depth that is found need not be one constant of the map. On four recordings of a truck with a Pepperl+Fuchs R2000 UHD, its median was 14 to 18 mm. Two recordings of a truck with a SICK LRS-4000 were corrected against an older map. There, 48 and 50 % of the corrections had the depth on its bound of 25 mm, and the depth changed with the place of the truck (all measured on a development version). It then takes up another error of the map too, or the depth differs between parts of that map (inferred). A depth for each part of the hall would tell the two apart.
-
-The search for the depth makes a correction slower. On a recording of a truck with a SICK LRS-4000 at 9000 rays, the median time of a correction was 1.18 times that without the depth, and a correction had 2.7 more casts in the mean. Outside the casts, about two thirds of the added time went to the slopes of the virtual scans (all measured).
 
 ## Missing rays and bridges
 
@@ -521,21 +467,13 @@ The slopes of the scan also need a range at a missing ray. On a bridge, the ray 
 
 The match moves the pose until the range differences are small, so a part of the noise of each ray goes into the pose. Let J hold the rows `J_i'`, and let `P = J * inverse(J'J) * J'`. The range differences are then `(I - P) * n`. The leverage `h_i` is the entry of ray i on the diagonal of P. When the noise has the same variance on each ray, the mean of `r_i^2` is `1 - h_i` times that variance (derived). The code therefore divides by `1 - h_i`. This correction is known as HC2 (MacKinnon and White, Journal of Econometrics 29, 1985).
 
-The leverages of all rays add up to 3, because a pose has three unknowns. With 360 rays a leverage is 0.008 on average, and with 10 rays it is 0.3 (derived). So the correction matters with few rays. When the depth of the walls is solved too, there are four unknowns, and the leverages add up to 4 (derived).
-
-### The covariance with a depth
-
-When the last stage has solved the depth of the walls, the depth is a fourth unknown of the covariance. Each `J_i` and each `D_i` then has the rate of the depth as its fourth entry, and `r_i` is what is left after the depth. The code computes the matrix of 4 by 4 numbers and gives out its part for x, y and heading. That part contains the uncertainty that the unknown depth adds to the pose.
-
-In `D_i` the rate comes from the reference too, and not from the scan. The root `sqrt(1 + t^2)` of a noisy slope t is too large on average (derived).
-
-The covariance is then right when one common depth is the only error of the map. All walls of an exact map were drawn 10 mm off, and the squared position error was divided by the covariance of the position. The median was 1.4, as against an exact map. It is 1.39 for a covariance that is known exactly (derived). With three unknowns it was 179. On grids that simulated scans had marked, the covariance stays too small, because each wall also has an error of its own. The median was 99 and 84 there, for cells that are occupied from 25 and from 50 % of the hits on (all measured on a development version).
+The leverages of all rays add up to 3, because a pose has three unknowns. With 360 rays a leverage is 0.008 on average, and with 10 rays it is 0.3 (derived). So the correction matters with few rays.
 
 ### When there is no covariance
 
 - The limit is zero or infinite. The last stage does not run then either.
 - The rays within the limit do not fix the pose. The code reduces the matrix `J'J` by elimination with full pivoting. A result has no covariance when the least pivot is at most 1.5e-8 times the greatest one, with the heading in the unit that is explained below, or when the matrix `A` has no inverse.
-- `1 - h_i` of a ray is below 1.5e-8. Such a ray alone fixes a direction. Its range difference is zero whatever its noise is, and rounding hides what is left. This also covers three rays that fix the pose, because each of them has the leverage 1 (derived). A covariance therefore needs at least four rays, and at least five when the depth of the walls is solved.
+- `1 - h_i` of a ray is below 1.5e-8. Such a ray alone fixes a direction. Its range difference is zero whatever its noise is, and rounding hides what is left. This also covers three rays that fix the pose, because each of them has the leverage 1 (derived). A covariance therefore needs at least four rays.
 
 A second ray can fix the direction too, but only weakly. The leverage of the first ray is then near 1 and not 1, and the result has a covariance. It rests on almost one range difference, so a single one can be far off (derived, not measured).
 
@@ -551,9 +489,9 @@ Release 1.0.0 compared the least pivot of `J'J` itself with the default limit of
 | Covariances that a Cholesky factorisation refuses | At most 9.4e-11 |
 | All matches with 180 and 360 degrees against a map, and with 90 degrees against an earlier scan | At least 4.6e-5 |
 
-The present limit takes the covariance from 670 of 18001 matches with 90 degrees, from 326 of 9669 with 120 degrees and from 177 of 9952 with 150 degrees. When no ray is missing at random, none of the matches with 180 degrees or more loses it. When the last stage solves the depth of the walls, 205 of 4512 matches with 90 degrees lose it, and none with 180 and 360 degrees (all measured).
+The present limit takes the covariance from 670 of 18001 matches with 90 degrees, from 326 of 9669 with 120 degrees and from 177 of 9952 with 150 degrees. When no ray is missing at random, none of the matches with 180 degrees or more loses it (all measured).
 
-Of these 1173 matches without a depth, 40 had a share above 9.4e-11. The rays fixed their pose weakly, and rounding had changed their variances by 0.5 % at most (measured against sums with more digits). The limit costs them a covariance that was right to that precision. A test of the result instead of the pivots would drop only the 95 impossible covariances. The other 1078 would stay (derived).
+Of these 1173 matches, 40 had a share above 9.4e-11. The rays fixed their pose weakly, and rounding had changed their variances by 0.5 % at most (measured against sums with more digits). The limit costs them a covariance that was right to that precision. A test of the result instead of the pivots would drop only the 95 impossible covariances. The other 1078 would stay (derived).
 
 ### How well the covariance predicts the errors
 
@@ -582,7 +520,7 @@ The error ratio divides each error by the deviation that the covariance of its o
 
 ## The worst matches against a wrong map
 
-The code can correct [one common depth of the walls of a grid](#the-depth-of-the-walls), and has no cure for any other error of a map. Against a wrong map the largest errors of CHORD are above those of FSM. The covariance shows a caller which results to trust less.
+The code has no cure for an error of the map. Against a wrong map the largest errors of CHORD are above those of FSM. The covariance shows a caller which results to trust less.
 
 The matches are those of the accuracy tables against a map, 9969 for each group. A worst match ends more than 0.15 m from the true position. The covariance has one direction in the plane along which it predicts the largest deviation. "The tenth" is the tenth of the matches with the largest such deviation, and the nine tenths are the others.
 
@@ -615,7 +553,6 @@ The test exists only for a caller who gives the noise of a range difference. It 
 - A restart skips the search for the heading, because its pose brings a heading of its own. The bounds stay around the initial estimate.
 - The restarts are compared by the least spread, and not by the cost that chooses the pose within one attempt.
 - The mean of the test is not cut to a limit. With 360 rays, a range noise of 0.03 m and a right map, the threshold is 0.121 m. Let 5 % of the rays meet things that the map lacks, and be 3 m too short. They alone raise the mean by 0.15 m (derived). Such a match uses up its restarts.
-- The spread does not contain the depth of the walls. Take a grid whose walls all lie 2 cm deeper than drawn. The mean of the range differences is then 2 cm or more, even after a perfect match. With a noise of a range difference of 3 mm the threshold is 1.3 cm. Each match then uses up its restarts, as it did with release 1.0.0 (derived).
 
 ## Results on the bounds
 
@@ -1297,9 +1234,6 @@ In 400 of 400 noise-free matches the median was below 1e-12 m (measured). A leas
 
 - Among many thin things, odometry with 720 rays or fewer is far worse than with release 1.0.0. [Many thin things and few rays](#many-thin-things-and-few-rays) gives the figures and the two causes.
 - Take a long corridor in which 15 to 30 % of the rays meet things that the map lacks. More matches end at a wrong place there than with a limit that is taken once, as in release 1.0.0. The settled limit also costs accuracy against an earlier scan whose ranges come in coarse steps. [Where the settled limit loses](#where-the-settled-limit-loses) gives the figures.
-- A thin thing in front of the walls can pull the depth of the walls to 0. [The depth behind a thin thing](#the-depth-behind-a-thin-thing) gives the figures.
-- The depth can make the position worse for a sensor that sees only a part of a turn. This happens when each wall of the map has an error of its own. In a room of 6 by 4 m with a view of 180 degrees, the RMS position error rose from 1.81 to 2.11 cm. When all walls shared one depth, it fell from 1.45 to 0.10 cm (measured on a development version, with polygons as walls).
-- The steps of a slanted wall can feign a depth for a sensor that sees one corner only. On grids whose every touched cell is occupied, the code solved a depth in each of 300 such matches. The mean position error rose from 4.7 mm with release 1.0.0 to 6.0 mm (measured on a development version).
 - The search for the heading fails from some starts in a room about 1 m wide.
 - In a room that looks the same after a turn, the stages can turn the heading away from the true one.
 - Against a wrong map, the largest position errors are above those of FSM.
@@ -1359,37 +1293,6 @@ Ranges in coarse steps are the second case. The sensor was in the hall of the sa
 - A sensor that stands still can get a covariance of nearly 0. This happens when more than half of the rays within the limit have the same range as in the scan before. The limit is then the rounding error of the cast, and it is not exactly 0. Take steps of 10 mm, a noise of 3 mm and 30 % of wrong rays. With the limit taken once, the reported deviation of the position was 0.46 mm in the median. With the settled limit it was below 1e-12 mm. Without wrong rays it was below 1e-12 mm with both limits (measured with this version). The pose itself had an RMS error of 0.2 mm at most in these two cases. A caller that weighs the pose by such a covariance trusts it without limit.
 - When the noise grows with the range, the median comes from the near walls. The settled limit then drops good rays to far walls, and the covariance is too small. An example is a corridor of 12 m, with a noise of 1 mm plus 1 % of the range and 20 % of wrong rays. The RMS position error was 9.7 mm there. With the limit taken once it was 8.3 mm (measured on a development version, over the matches that ended within 30 mm).
 
-### The depth behind a thin thing
-
-At a jump from a near thing to a far wall, the slope is cut to the limit. The two rays beside the jump share it. The rate of the depth is then large at these rays, although they do not say anything about the depth. Most of them have a range difference near 0, and a large rate with no difference says that the depth is 0 (derived). The rate grows with the limit, so the effect grows with the noise. It can also lift the share of the depth above `least_depth_share` in a scene that cannot fix the depth.
-
-In the first table a sensor with a view of 90 degrees sees one corner of a room of 9 by 7 m. One post of 0.2 m in width stands in front of the corner. In the second table a sensor with a view of 70 degrees sees a single wall with one post in front. The map is right, so the true depth is 0. Each cell first gives the RMS position error in millimetres, without and with the search for the depth. Then it gives the share of the matches in which the code solved the depth. For the single wall it is the error across the wall. Each row has 600 matches for each number of rays (measured with this version).
-
-| Corner, range noise | 1440 rays | 3600 rays |
-| --- | --- | --- |
-| 0.01 m | 1.4 and 1.4, 0 % | 1.0 and 1.0, 0 % |
-| 0.02 m | 2.9 and 3.9, 19 % | 1.9 and 2.9, 100 % |
-| 0.03 m | 4.3 and 7.3, 99 % | 2.9 and 3.6, 100 % |
-| 0.05 m | 7.2 and 9.0, 100 % | 4.8 and 5.2, 100 % |
-
-| Single wall, range noise | 1440 rays | 3600 rays |
-| --- | --- | --- |
-| 0.01 m | 0.6 and 0.9, 10 % | 0.4 and 1.2, 96 % |
-| 0.02 m | 1.1 and 3.2, 100 % | 0.7 and 1.2, 100 % |
-| 0.03 m | 1.7 and 3.2, 100 % | 1.1 and 1.5, 100 % |
-| 0.05 m | 2.8 and 3.7, 100 % | 1.8 and 2.1, 100 % |
-
-When all walls lie 20 mm deeper than drawn, the depth comes out too small. In the same corner with 3600 rays it was 0.0 mm at a noise of 0.02 and of 0.03 m, where 20 mm was true. The next table is for the whole room with posts in random places. The sensor has 3600 rays, a noise of 0.03 m and a view of 180 degrees (measured with this version).
-
-| Posts | Depth found, of 20 mm | RMS position error without the depth | With the depth |
-| --- | --- | --- | --- |
-| 0 | 20.0 mm | 20.3 mm | 1.7 mm |
-| 6 | 19.3 mm | 21.7 mm | 3.8 mm |
-| 20 | 7.3 mm | 23.1 mm | 17.3 mm |
-| 40 | 2.9 mm | 23.7 mm | 21.5 mm |
-
-So posts take away a part of the gain, and in these rows the depth is still better than none.
-
 ## The settings
 
 The struct `Parameters` holds all settings of a match. The node has a parameter for each of them but `acceptance_spread`, which follows its mode. [Settings of the CHORD estimate](parameters.md#settings-of-the-chord-estimate) lists those names.
@@ -1413,7 +1316,6 @@ The struct `Parameters` holds all settings of a match. The node has a parameter 
 | `last_stage_steps` | 10 | The most steps of the last stage. | With 6 steps no error changes by more than 0.2 % (measured), so the stage nearly always ends by its own rule. |
 | `last_stage_tries` | 4 | How often one step of the last stage is solved. | With 2 tries no error changes by more than 0.1 % (measured). |
 | `last_stage_tolerance` | 0.1 | The last stage ends at a step shorter than this share of one deviation. | The noise changes the result by more than such a step does. |
-| `least_depth_share` | 0.05 | The least share of the effect of the depth that no move of the sensor has. Below it the depth stays 0. | A scan that sees one wall only, or two walls that meet in a corner, cannot tell the depth from a move of the sensor, see [the depth of the walls](#the-depth-of-the-walls). |
 | `bound_xy_m` | 0.2 m | The bound along x and along y. | It is the bound that X1SMSM and FSM put on their restarts. |
 | `bound_heading_rad` | 0.786 rad | The bound on the heading. | The same. |
 | `acceptance_spread` | mean | What the acceptance test takes. | See [the acceptance test](#the-acceptance-test-and-the-restarts). |
@@ -1472,7 +1374,6 @@ The tests check what a caller sees, through the public headers and the running n
 | The slope at the last ray before a gap | The slope of the straight wall that the ray meets, computed from its distance and its angle | 1e-9 of the slope for rounding |
 | The Jacobian | Central differences of the harmonics of cast scans | The error of sampling at the corners of the room |
 | The Jacobian beside a pillar | Central differences of the limited range differences | The same, and one ray for each jump |
-| The change of a range with the depth of its wall | The inverse cosine of the angle to a flat wall | The error of a mean of two values beside the ray. Beside a gap it is the error of a one-sided difference, and on a wall at a flat angle a share of 1e-9 for rounding |
 | Transforms on several threads | Harmonic 0 of a list of ones, which is their number | 1e-6 for rounding |
 | The polygons of a grid | Rectangles drawn through the middle of the occupied cells | 1e-9 m |
 | A match without noise | The pose at which the scan was cast | 1 mm and 0.0001 rad, the step at which a stage ends |
@@ -1483,9 +1384,6 @@ The tests check what a caller sees, through the public headers and the running n
 | The limit | The error of the stages without the limit, with 12 ranges 5 m too long | A tenth of that error |
 | The choice of the pose before the limit settles, with 35 % of the ranges 0.2 m too short | The fit of the start and of the end of one stage, by the first limit and by the limit that settles at the start, computed by the test | none. The two limits choose differently in each of the 100 draws. With a limit that settled before the choice, 99 of the draws failed (both measured with this version) |
 | The settled limit, with up to 45 % of wrong rays | The true pose, over 100 noisy draws | Four deviations of a least-squares fit to the right rays alone |
-| The depth of the walls | The distance by which the test moved all walls, and the true pose | 1 mm and 0.0001 rad, the step at which a stage ends |
-| The limit on the jumps after the depth, in a room with pilasters 0.08 m deep | The true pose, one step away from 36 starts that lie 2 mm around it | A tenth of that distance in the mean. It was 0.031 of it, and 0.389 with the slopes from before the depth lowered the limit (both measured with this version) |
-| No depth | None when the reference knows one wall or one corner only, over 50 noisy draws | none |
 | The covariance | The RMS error of many noisy scans over the RMS deviation that the covariances give | 0.85 to 1.15, and 0.75 to 1.3 with half of the rays missing in both scans |
 | The covariance in front of two walls that are nearly in line, in a room and in one ten times as large | The same ratio | 0.85 to 1.15 |
 | No covariance | None when one ray alone fixes a direction, none from three rays, and none from 100 noisy scans of one straight wall of a map, at a slant to the axes and along one | none |
@@ -1529,6 +1427,5 @@ The launch tests start the node and drive it through its topics and services. Th
 - They move the sensor, or displace the estimate, by a little more than a bound. The node has to warn and to name the bound, in both modes. After a step within the bound no warning may come.
 - They check the covariance of each mode, and the squares of the bounds when a match has none.
 - They run matches with `range_noise` and without it.
-- They correct an estimate in a room whose walls stand 20 mm deeper than the map draws them, with a sensor that sees half a turn. With the default of `least_depth_share` the robot has to end less than 10 mm off along the room. With 1.0 it has to end more than 10 mm off, because the walls then stay. The errors are 0.8 and 20.3 mm (measured with this version).
 
 The tests compute the simulated scans themselves, from the walls of a room. They do not use the caster of the library, so a fault of the caster cannot hide in them. The tests run on ROS domains from 81 to 89.

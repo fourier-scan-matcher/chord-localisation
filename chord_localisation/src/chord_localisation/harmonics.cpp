@@ -204,10 +204,6 @@ void addSlopes(std::span<const double> ranges, double limit_m,
       const double relative = is_jump ?
         kept / std::min(ranges[ray], ranges[next]) :
         std::log(ranges[next] / ranges[ray]);
-      const bool has_depth = !slopes.depth.empty();
-      const double tangent = 2.0 * relative / two_spacings_rad;
-      const double half_rate =
-        has_depth ? 0.5 * std::sqrt(1.0 + tangent * tangent) : 0.0;
       for (const auto& [side, beside] :
         {std::pair(ray, before), std::pair(next, after)})
       {
@@ -215,10 +211,6 @@ void addSlopes(std::span<const double> ranges, double limit_m,
         {
           slopes.range[side] += kept / two_spacings_rad;
           slopes.relative[side] += relative / two_spacings_rad;
-          if (has_depth)
-          {
-            slopes.depth[side] += half_rate;
-          }
           continue;
         }
         if (wall)
@@ -230,10 +222,6 @@ void addSlopes(std::span<const double> ranges, double limit_m,
         {
           slopes.range[side] = kept / spacing_rad;
           slopes.relative[side] = relative / spacing_rad;
-        }
-        if (has_depth)
-        {
-          slopes.depth[side] = std::hypot(1.0, slopes.relative[side]);
         }
       }
     }
@@ -308,7 +296,6 @@ void limitedSlopes(std::span<const double> ranges, double limit_m,
 {
   std::ranges::fill(slopes.range, 0.0);
   std::ranges::fill(slopes.relative, 0.0);
-  std::ranges::fill(slopes.depth, 0.0);
   const bool all_known = std::ranges::all_of(ranges,
     [](double range) { return std::isfinite(range); });
   if (all_known)

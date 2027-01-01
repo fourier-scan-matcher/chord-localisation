@@ -37,7 +37,6 @@ No part of the search needs a figure for the noise. CHORD takes every limit that
 | --- | --- | --- |
 | Pose | The result. | m and rad, in the frame of the reference |
 | Covariance | How far the noise of the ranges moves the pose, in x, y and heading. It can be absent. | m^2, m rad and rad^2 |
-| Depth of the walls | How far all walls together lie behind the place where the map draws them. Only an occupancy grid can give it, see [An occupancy grid](#an-occupancy-grid). It can be absent. | m |
 | Virtual scan | The scan that the reference gives at the resulting pose. A ray that stops at a place where no wall is known is missing in it. | m |
 | Spread | The mean or the median size of the range differences at that pose. | m |
 | Counts and time | The virtual scans that were cast, the restarts, and the time spent on casts. | counts and s |
@@ -140,10 +139,10 @@ In the example the covariance gives standard deviations of 2.6 mm in x, 1.9 mm i
 
 The covariance has limits that a caller must know:
 
-- It takes the reference as right. Against an occupancy grid it allows for one common depth of all walls, when the last stage has found that depth. It allows for no other error of a map. With a map whose corners are off by a noise of 0.05 m, it is too small. The errors in x, y and heading are then 2.0, 2.1 and 2.8 times what it predicts (measured on 19938 matches).
+- It takes the reference as right. It does not allow for an error of a map. With a map whose corners are off by a noise of 0.05 m, it is too small. The errors in x, y and heading are then 2.0, 2.1 and 2.8 times what it predicts (measured on 19938 matches).
 - Against an earlier scan it can be wrong in both directions. At a range noise of 0.03 to 0.10 m it is too large. The errors that it predicts in x and y are then 13 to 24 % above the real ones. At 0.01 m it is too small. The errors in x, y and heading are then 1.06 to 1.10 times what it predicts. At 0.20 m it is too small in x and y, with 1.09 times (all derived from measured ratios).
 - It does not say whether a match ended in a wrong place. It describes the noise around the pose that was found.
-- It is absent when the rays do not fix the pose, for example when all of them meet one straight wall of a map. Against an earlier scan, the noise of that scan bends the wall, and the covariance is then very large instead. It is also absent when one ray alone fixes a direction, or when three rays or fewer agree with the reference. When the last stage also finds the depth of the walls, four rays are too few as well (derived). A scan that fits to the last bit has none either.
+- It is absent when the rays do not fix the pose, for example when all of them meet one straight wall of a map. Against an earlier scan, the noise of that scan bends the wall, and the covariance is then very large instead. It is also absent when one ray alone fixes a direction, or when three rays or fewer agree with the reference. A scan that fits to the last bit has none either.
 
 A covariance that is large along one direction is still useful. In a long corridor the two walls fix the position across the corridor and say little about the position along it. The covariance is then large along the corridor. With a wrong map, large errors come from such places. Take the matches that ended more than 0.15 m off, and the tenth of all matches with the largest covariance. At a range noise of 0.03 m that tenth held 262 of the 331 large errors. At 0.20 m it held only 163 of 384 (measured). [The maintenance page](chord_maintenance.md#the-worst-matches-against-a-wrong-map) shows how far the covariance finds them.
 
@@ -176,9 +175,7 @@ An occupancy grid is a map of small square cells. Each cell is free, occupied or
 
 No wall is known at the boundary to an unknown cell and at the end of the grid. Such a boundary is a gap, and a ray that stops at a gap does not count. A free area that no occupied cell borders is left out, because no ray from there meets a wall.
 
-A grid does not say where in an occupied cell the surface of the wall lies. CHORD first puts it in the middle of the cell. With cells of 0.05 m, a wall that fills the cells from 2.00 m to 2.05 m is placed at 2.025 m. The program that made the map marks all cells by one rule, so the surfaces tend to lie at one depth in all cells. The last stage therefore looks for one common depth of all walls, beside x, y and heading. For example, let all surfaces lie 0.01 m behind the drawn walls. The wall in front of the scanner and the wall behind it then both seem 0.01 m too far away. No move of the scanner explains that, but a depth of 0.01 m does (derived). CHORD moves the walls by at most half a cell.
-
-The scanner has to see walls on more than one side for this. In front of a single wall, a deeper wall gives the same ranges as a scanner that stands further back. CHORD then leaves the walls in the middle of their cells. The result says the depth when CHORD has found one.
+A grid does not say where in an occupied cell the surface of the wall lies. CHORD puts it in the middle of the cell. With cells of 0.05 m, a wall that fills the cells from 2.00 m to 2.05 m is placed at 2.025 m.
 
 ### An earlier scan
 
@@ -298,7 +295,6 @@ All of these scans are simulated. This page makes no statement about the accurac
 
 - It does not follow a scanner well among many thin things, such as the trunks of a forest, when the scanner has few rays. This version is far worse there than release 1.0.0. In a simulated forest, 2000 scans with 720 rays were each matched against an earlier scan. With this version, 91 % of them ended 50 mm or more from the truth, and with release 1.0.0 it was 31 %. With 360 rays it was 96 % and 72 %. With 3600 rays it was 2 % for both (all measured with the version that the sentence names, at a range noise of 0.01 m). Two rules of this version cause it. The limit of the last stage settles now, and this alone raised the share at 720 rays from 30 to 52 %. The end-points of the earlier scan now move onto straight walls, and this raised it to 91 % (measured on development versions). Neighbouring rays meet different trunks in a forest, and CHORD takes the steps between them for noise when it moves the end-points. A scanner with more rays helps. [Troubleshooting](troubleshooting.md#a-path-that-goes-wrong-among-trunks-or-posts) says how to notice the fault.
 - It can place a scanner wrongly along a corridor when many rays meet things that the map lacks. Only the few rays to the end walls fix the position along a corridor. A corridor of 30 by 2.4 m was simulated with 720 rays and a range noise of 0.01 m. With 20 % of the rays on such things, 185 of 3000 matches ended more than 30 mm off. With 30 % it was 520. In a room and in a hall it was at most 1 of 3000 (all measured with this version).
-- It does not always find the depth of the walls of a grid. Take a scanner that sees one wall or one corner only, with a thin thing such as a post in front. The depth can then come out as 0 although the walls lie deeper. The position gets a little worse too, even when the map is right. In a corner with a post, 1440 rays and a range noise of 0.03 m, the RMS position error was 7.3 mm. Without the search for the depth it was 4.3 mm (measured with this version).
 - It does not search a map. It only looks within the bounds around the initial estimate, so it does not find a robot that is lost.
 - It does not say that a result is wrong. The library returns a result on the bounds, or in a wrong place, like any other. The node warns of a result on the bounds. The acceptance test finds some of these results, and only when the caller gives the noise.
 - It does not spread the rays of a narrower scanner over a whole turn. The caller has to lay the rays out by their angles and mark the others as missing. The library has a function for this, `layOutScan`, and the node uses it.

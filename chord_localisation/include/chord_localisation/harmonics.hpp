@@ -82,10 +82,6 @@ struct ScanSlopes
   /** @brief The change of the logarithm of the range, per radian. On a wall it
    * is the tangent of the angle between the ray and the normal of the wall. */
   std::vector<double> relative;
-  /** @brief The change of the range with the depth of the wall behind its
-   * drawn place. It is the inverse cosine of the angle whose tangent is the
-   * relative slope. It is computed only when the list has an entry per ray. */
-  std::vector<double> depth{};
 };
 
 /**
@@ -106,17 +102,13 @@ struct ScanSlopes
  * that noise. The ray then has the slopes of that line, and the change beside
  * it is not cut. Otherwise, and in a run of two rays, it takes its whole slope
  * from that change, or has the slopes 0 when the change is cut. A ray with no
- * such change, and a ray with no finite range, has the slopes 0. The depth of a
- * ray whose only change is cut is 1, and that of a ray with no finite change is
- * 0.
+ * such change, and a ray with no finite range, has the slopes 0.
  *
  * @param[in]  ranges  The scan. Every range is positive. A ray with no range is
  * infinite.
  * @param[in]  limit_m The limit on a range difference, in metres. It may be
  * infinite.
- * @param[out] slopes  The slopes. Its lists `range` and `relative` already
- * have one entry per ray. The list `depth` has as many, or none when no depth
- * is solved.
+ * @param[out] slopes  The slopes. Its lists already have one entry per ray.
  */
 void limitedSlopes(std::span<const double> ranges, double limit_m,
   ScanSlopes& slopes);

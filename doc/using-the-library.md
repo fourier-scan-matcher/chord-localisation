@@ -74,7 +74,7 @@ A scan covers a whole turn and holds one range per ray, in metres. Ray 0 points 
 
 An estimator is made for one number of rays, which has to be at least 130 with the default settings. The constructor throws `std::invalid_argument` for a lower number, and `match` throws it for a scan with another number of rays than the estimator was made for.
 
-Every pose is in the frame of the reference, in metres and radians. A map is one closed polygon or several, and a polygon inside another one is a hole. An occupancy grid, laid out as in the ROS message of that name, becomes a reference through `gridToReference` in `chord_localisation/occupancy_grid.hpp`. Its walls run through the middles of the occupied cells, along the rows and the columns. The field `depth_bound_m` of this reference is half a cell, in metres. It lets a match move all walls together by up to that distance. Set it to 0 to keep the walls where they are drawn. For a polygon and for the ring of a scan it is 0.
+Every pose is in the frame of the reference, in metres and radians. A map is one closed polygon or several, and a polygon inside another one is a hole. An occupancy grid, laid out as in the ROS message of that name, becomes a reference through `gridToReference` in `chord_localisation/occupancy_grid.hpp`. Its walls run through the middles of the occupied cells, along the rows and the columns.
 
 The initial estimate has to be near the true pose, because the result never leaves the bounds around it. By default the bounds are 0.2 m along x, 0.2 m along y and 0.786 rad in heading. The settings `bound_xy_m` and `bound_heading_rad` change them.
 
@@ -86,9 +86,7 @@ Compile the library without `-Ofast` and `-ffast-math`. With `-Ofast`, a match i
 
 `match` returns an empty `std::optional` when no ray has both a range and a known wall to compare it with, from any start. It also does so when the initial estimate lies outside the reference, unless the reference is one earlier scan with a [wide run of missing rays](non-panoramic.md#the-words-of-this-page). A match may start anywhere around such a scan, so it can return a wrong pose for a start behind a wall.
 
-The covariance is a 3 by 3 matrix in x, y and heading, in square metres, metres times radians and square radians. It says how far the noise of the ranges moves the pose. It takes the reference as right, so it does not include the errors of a map. One error is an exception. When the match has found a depth of the walls, the covariance includes the uncertainty of that depth. The covariance is an `std::optional` too, and it is empty when the rays do not fix the pose, for example when three rays or fewer agree with the reference.
-
-The field `depth_m` says how far all walls of an occupancy grid lie behind their drawn place, in metres. It is negative when they lie in front of it. It is an `std::optional`, and it is empty in two cases. The reference has a `depth_bound_m` of 0, or the scan does not fix the depth. A scan that sees one wall only does not fix it. The setting `least_depth_share` says how clearly the scan has to fix it, and with 1 no match looks for a depth. The fields `scan` and `spread` do not contain the depth. They compare the scan with the walls where the reference draws them. [The depth of the walls](chord_maintenance.md#the-depth-of-the-walls) gives the rules.
+The covariance is a 3 by 3 matrix in x, y and heading, in square metres, metres times radians and square radians. It says how far the noise of the ranges moves the pose. It takes the reference as right, so it does not include the errors of a map. The covariance is an `std::optional` too, and it is empty when the rays do not fix the pose, for example when three rays or fewer agree with the reference.
 
 ## A scan of a lidar that moves
 

@@ -16,7 +16,7 @@ Against the wrong map, the largest errors of CHORD are above those of FSM. The 9
 
 ## The time of a scan in odometry mode
 
-The table gives the time that odometry mode takes for one scan. It comes from the recordings of two trucks that [Experiments](experiments.md#the-recordings-of-the-trucks) describes, three drives with 3600 rays per scan and five with 9000. The shipped odometry file was used. Each version ran three times over every recording, one run at a time, on one core of an i7-13700H, with no other measurement and no build on the machine. The development version had the rules for sensors with a narrow view. It did not yet have the settled limit of the last stage, the depth of the walls of a grid and the correction for the motion during a scan. The three runs agree within 0.01 ms in each median of the table (all measured).
+The table gives the time that odometry mode takes for one scan. It comes from the recordings of two trucks that [Experiments](experiments.md#the-recordings-of-the-trucks) describes, three drives with 3600 rays per scan and five with 9000. The shipped odometry file was used. Each version ran three times over every recording, one run at a time, on one core of an i7-13700H, with no other measurement and no build on the machine. The development version had the rules for sensors with a narrow view. It did not yet have the settled limit of the last stage and the correction for the motion during a scan. The three runs agree within 0.01 ms in each median of the table (all measured).
 
 | Rays per scan | Median, release 1.0.0 | Median, development version | 99th percentile, release 1.0.0 | 99th percentile, development version |
 | --- | --- | --- | --- | --- |

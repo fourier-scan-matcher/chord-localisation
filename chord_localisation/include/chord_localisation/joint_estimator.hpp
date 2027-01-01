@@ -103,10 +103,6 @@ struct Parameters
   /** @brief The last stage ends at a step shorter than this share of one
    * deviation of the estimate. */
   double last_stage_tolerance{0.1};
-  /** @brief The least share of the effect of the depth of the walls that no
-   * move of the sensor has, for the last stage to solve the depth. Only a
-   * reference with a depth bound uses it. */
-  double least_depth_share{0.05};
 
   /** @brief The bound around the initial estimate in x and in y, in metres. */
   double bound_xy_m{0.2};
@@ -145,17 +141,11 @@ struct Estimate
   double casting_s;
   /** @brief The covariance of the pose in x, y and heading, in square
    * metres, metres times radians and square radians. It says how far the
-   * noise of the ranges moves the pose, and it takes the reference as right
-   * but for the depth of its walls, when the last stage solves it. A result has
-   * none when its limit is 0 or not finite, or when the rays within the limit
-   * do not fix the pose. It has none either when one ray alone fixes a
-   * direction. So a covariance takes at least four rays, and five with the
-   * depth. */
+   * noise of the ranges moves the pose, and it takes the reference as right. A
+   * result has none when its limit is 0 or not finite, or when the rays within
+   * the limit do not fix the pose. It has none either when one ray alone fixes
+   * a direction. So a covariance takes at least four rays. */
   std::optional<Eigen::Matrix3d> covariance{};
-  /** @brief How far the walls of the reference lie behind their drawn place,
-   * as the last stage found it, in metres. A result has none when the
-   * reference allows no such depth or the scan does not fix it. */
-  std::optional<double> depth_m{};
 };
 
 /** @brief Gives the pose of the next start after the initial estimate. */
